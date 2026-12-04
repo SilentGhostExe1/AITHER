@@ -1,0 +1,699 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#090a0d">
+    <meta name="description" content="AITHER — Découvrez NEXORA ONE, votre assistant intelligent.">
+
+    <title>AITHER — NEXORA ONE</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="style.css">
+
+</head>
+
+<body>
+
+<div class="app-container" id="app">
+
+    <!-- ================================= -->
+    <!-- MENU LATÉRAL -->
+    <!-- ================================= -->
+
+    <aside class="sidebar" id="sidebar">
+
+        <div class="sidebar-header">
+
+            <a href="#" class="brand" aria-label="AITHER accueil">
+
+                <span class="brand-symbol">
+                    <svg viewBox="0 0 40 40" fill="none">
+                        <path d="M20 3L37 34H29L20 17L11 34H3L20 3Z"
+                              fill="currentColor"/>
+                        <path d="M14 27H26"
+                              stroke="currentColor"
+                              stroke-width="3"
+                              stroke-linecap="round"/>
+                    </svg>
+                </span>
+
+                <span class="brand-name">AITHER</span>
+
+            </a>
+
+            <button class="icon-button sidebar-close"
+                    id="sidebarClose"
+                    aria-label="Fermer le menu">
+
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M18 6L6 18M6 6L18 18"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"/>
+                </svg>
+
+            </button>
+
+        </div>
+
+
+        <!-- Nouvelle conversation -->
+
+        <div class="sidebar-actions">
+
+            <button class="sidebar-action" id="newChatButton">
+
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 5V19M5 12H19"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"/>
+                </svg>
+
+                <span>Nouvelle conversation</span>
+
+                <span class="shortcut">+</span>
+
+            </button>
+
+
+            <button class="sidebar-action" id="searchHistoryButton">
+
+                <svg viewBox="0 0 24 24" fill="none">
+                    <circle cx="10.8" cy="10.8" r="6.8"
+                            stroke="currentColor"
+                            stroke-width="1.8"/>
+                    <path d="M16 16L21 21"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"/>
+                </svg>
+
+                <span>Rechercher</span>
+
+            </button>
+
+        </div>
+
+
+        <!-- Historique -->
+
+        <div class="history-container">
+
+            <div class="history-heading">
+                <span>Récents</span>
+            </div>
+
+            <div class="history-list" id="historyList">
+
+                <!-- Les conversations seront ajoutées par app.js -->
+
+                <div class="history-empty" id="historyEmpty">
+
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M20 11.5A8.5 8.5 0 0 1 7.5 19L3 20L4.5 15.5A8.5 8.5 0 1 1 20 11.5Z"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linejoin="round"/>
+                    </svg>
+
+                    <span>Vos conversations apparaîtront ici.</span>
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- Bas du menu -->
+
+        <div class="sidebar-bottom">
+
+            <button class="sidebar-menu-item" id="upgradeButton">
+
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 2L14.8 8.2L21.5 9L16.5 13.6L17.8 20.3L12 17L6.2 20.3L7.5 13.6L2.5 9L9.2 8.2L12 2Z"
+                          stroke="currentColor"
+                          stroke-width="1.6"
+                          stroke-linejoin="round"/>
+                </svg>
+
+                <span>Découvrir les offres</span>
+
+            </button>
+
+
+            <button class="profile-button" id="profileButton">
+
+                <div class="profile-avatar" id="profileAvatar">
+                    A
+                </div>
+
+                <div class="profile-information">
+
+                    <span class="profile-name" id="profileName">
+                        Utilisateur
+                    </span>
+
+                    <span class="profile-plan" id="profilePlan">
+                        Forfait Free
+                    </span>
+
+                </div>
+
+                <svg class="profile-more" viewBox="0 0 24 24" fill="none">
+                    <circle cx="5" cy="12" r="1" fill="currentColor"/>
+                    <circle cx="12" cy="12" r="1" fill="currentColor"/>
+                    <circle cx="19" cy="12" r="1" fill="currentColor"/>
+                </svg>
+
+            </button>
+
+        </div>
+
+    </aside>
+
+
+    <!-- ================================= -->
+    <!-- ZONE PRINCIPALE -->
+    <!-- ================================= -->
+
+    <main class="main-content">
+
+        <!-- Barre supérieure -->
+
+        <header class="topbar">
+
+            <div class="topbar-left">
+
+                <button class="icon-button"
+                        id="sidebarOpen"
+                        aria-label="Ouvrir le menu">
+
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M4 7H20M4 12H20M4 17H20"
+                              stroke="currentColor"
+                              stroke-width="1.8"
+                              stroke-linecap="round"/>
+                    </svg>
+
+                </button>
+
+                <div class="mobile-brand">
+                    AITHER
+                </div>
+
+            </div>
+
+
+            <div class="topbar-center">
+
+                <button class="model-selector" id="modelSelector">
+
+                    <span class="model-status"></span>
+
+                    <span>NEXORA ONE</span>
+
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M7 10L12 15L17 10"
+                              stroke="currentColor"
+                              stroke-width="1.8"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"/>
+                    </svg>
+
+                </button>
+
+            </div>
+
+
+            <div class="topbar-right">
+
+                <button class="icon-button"
+                        id="newChatTopButton"
+                        aria-label="Nouvelle conversation">
+
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <path d="M12 5V19M5 12H19"
+                              stroke="currentColor"
+                              stroke-width="1.8"
+                              stroke-linecap="round"/>
+                    </svg>
+
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <!-- ================================= -->
+        <!-- ÉCRAN D'ACCUEIL -->
+        <!-- ================================= -->
+
+        <section class="welcome-screen" id="welcomeScreen">
+
+            <div class="welcome-content">
+
+                <div class="welcome-logo">
+
+                    <svg viewBox="0 0 64 64" fill="none">
+                        <path d="M32 5L59 55H47L32 27L17 55H5L32 5Z"
+                              fill="currentColor"/>
+                        <path d="M23 43H41"
+                              stroke="currentColor"
+                              stroke-width="4"
+                              stroke-linecap="round"/>
+                    </svg>
+
+                </div>
+
+
+                <div class="welcome-heading">
+
+                    <span class="welcome-eyebrow">
+                        AITHER INTELLIGENCE
+                    </span>
+
+                    <h1>
+                        Bonjour<span class="welcome-user" id="welcomeUser"></span>.
+                    </h1>
+
+                    <h2>
+                        Que souhaitez-vous explorer aujourd'hui ?
+                    </h2>
+
+                    <p id="welcomeMessage">
+                        Je suis NEXORA ONE. Je suis prêt à vous aider à réfléchir,
+                        apprendre, créer et avancer.
+                    </p>
+
+                </div>
+
+
+                <!-- Suggestions -->
+
+                <div class="suggestions" id="suggestions">
+
+                    <button class="suggestion-card"
+                            data-prompt="Explique-moi un concept complexe de manière simple.">
+
+                        <span class="suggestion-icon">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M12 3L14.5 9.5L21 12L14.5 14.5L12 21L9.5 14.5L3 12L9.5 9.5L12 3Z"
+                                      stroke="currentColor"
+                                      stroke-width="1.6"
+                                      stroke-linejoin="round"/>
+                            </svg>
+                        </span>
+
+                        <span class="suggestion-text">
+                            <strong>Apprendre</strong>
+                            <small>Comprendre de nouvelles idées</small>
+                        </span>
+
+                    </button>
+
+
+                    <button class="suggestion-card"
+                            data-prompt="Aide-moi à développer une idée de projet innovante.">
+
+                        <span class="suggestion-icon">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M12 3V21M3 12H21M5.6 5.6L18.4 18.4M18.4 5.6L5.6 18.4"
+                                      stroke="currentColor"
+                                      stroke-width="1.6"
+                                      stroke-linecap="round"/>
+                            </svg>
+                        </span>
+
+                        <span class="suggestion-text">
+                            <strong>Créer</strong>
+                            <small>Donner vie à vos idées</small>
+                        </span>
+
+                    </button>
+
+
+                    <button class="suggestion-card"
+                            data-prompt="Aide-moi à rechercher et analyser un sujet en profondeur.">
+
+                        <span class="suggestion-icon">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <circle cx="10.5" cy="10.5" r="7"
+                                        stroke="currentColor"
+                                        stroke-width="1.6"/>
+                                <path d="M16 16L21 21"
+                                      stroke="currentColor"
+                                      stroke-width="1.6"
+                                      stroke-linecap="round"/>
+                            </svg>
+                        </span>
+
+                        <span class="suggestion-text">
+                            <strong>Explorer</strong>
+                            <small>Analyser de nouvelles possibilités</small>
+                        </span>
+
+                    </button>
+
+
+                    <button class="suggestion-card"
+                            data-prompt="Aide-moi à écrire ou améliorer un texte professionnel.">
+
+                        <span class="suggestion-icon">
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M12 20H21M16.5 3.5L20.5 7.5L8 20H4V16L16.5 3.5Z"
+                                      stroke="currentColor"
+                                      stroke-width="1.6"
+                                      stroke-linejoin="round"/>
+                            </svg>
+                        </span>
+
+                        <span class="suggestion-text">
+                            <strong>Écrire</strong>
+                            <small>Rédiger et perfectionner</small>
+                        </span>
+
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- ================================= -->
+        <!-- CONVERSATION -->
+        <!-- ================================= -->
+
+        <section class="chat-screen hidden" id="chatScreen">
+
+            <div class="messages-container" id="messagesContainer">
+
+                <div class="messages-list" id="messagesList">
+
+                    <!--
+                    Les messages utilisateur et IA
+                    seront générés par app.js.
+                    -->
+
+                </div>
+
+                <div class="typing-indicator hidden" id="typingIndicator">
+
+                    <div class="typing-avatar">N</div>
+
+                    <div class="typing-content">
+
+                        <span>NEXORA ONE réfléchit</span>
+
+                        <div class="typing-dots">
+                            <i></i>
+                            <i></i>
+                            <i></i>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- ================================= -->
+        <!-- ZONE DE SAISIE -->
+        <!-- ================================= -->
+
+        <footer class="composer-area">
+
+            <div class="composer-wrapper" id="composerWrapper">
+
+
+                <!-- Fichiers joints -->
+
+                <div class="attachment-preview hidden"
+                     id="attachmentPreview">
+
+                </div>
+
+
+                <div class="composer-input-row">
+
+                    <textarea
+                        id="promptInput"
+                        class="prompt-input"
+                        placeholder="Écrivez votre message à NEXORA ONE..."
+                        rows="1"
+                        maxlength="12000"
+                        aria-label="Votre message"
+                    ></textarea>
+
+                </div>
+
+
+                <div class="composer-toolbar">
+
+
+                    <div class="composer-tools">
+
+                        <button class="composer-tool"
+                                id="attachmentButton"
+                                aria-label="Ajouter un fichier">
+
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M12 5V19M5 12H19"
+                                      stroke="currentColor"
+                                      stroke-width="1.8"
+                                      stroke-linecap="round"/>
+                            </svg>
+
+                        </button>
+
+                        <input
+                            type="file"
+                            id="fileInput"
+                            class="hidden"
+                            multiple
+                        >
+
+
+                        <button class="composer-tool optional-tool"
+                                id="webSearchButton"
+                                aria-label="Recherche web"
+                                title="Recherche web">
+
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <circle cx="12" cy="12" r="9"
+                                        stroke="currentColor"
+                                        stroke-width="1.6"/>
+                                <path d="M3 12H21M12 3C14.5 5.5 15.5 8.5 15.5 12C15.5 15.5 14.5 18.5 12 21M12 3C9.5 5.5 8.5 8.5 8.5 12C8.5 15.5 9.5 18.5 12 21"
+                                      stroke="currentColor"
+                                      stroke-width="1.4"/>
+                            </svg>
+
+                            <span>Rechercher</span>
+
+                        </button>
+
+                    </div>
+
+
+                    <div class="composer-actions">
+
+                        <button class="composer-tool microphone-button"
+                                id="microphoneButton"
+                                aria-label="Dictée vocale"
+                                title="Dictée vocale">
+
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <rect x="9" y="3" width="6" height="12" rx="3"
+                                      stroke="currentColor"
+                                      stroke-width="1.7"/>
+                                <path d="M5 11V12A7 7 0 0 0 19 12V11M12 19V22M8 22H16"
+                                      stroke="currentColor"
+                                      stroke-width="1.7"
+                                      stroke-linecap="round"/>
+                            </svg>
+
+                        </button>
+
+
+                        <button class="send-button"
+                                id="sendButton"
+                                aria-label="Envoyer le message"
+                                disabled>
+
+                            <svg viewBox="0 0 24 24" fill="none">
+                                <path d="M12 19V5M6 11L12 5L18 11"
+                                      stroke="currentColor"
+                                      stroke-width="2"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"/>
+                            </svg>
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <div class="composer-disclaimer">
+                NEXORA ONE peut commettre des erreurs.
+                Vérifiez les informations importantes.
+            </div>
+
+        </footer>
+
+    </main>
+
+</div>
+
+
+<!-- ================================= -->
+<!-- ARRIÈRE-PLAN DU MENU MOBILE -->
+<!-- ================================= -->
+
+<div class="sidebar-overlay"
+     id="sidebarOverlay">
+</div>
+
+
+<!-- ================================= -->
+<!-- MENU PROFIL -->
+<!-- ================================= -->
+
+<div class="profile-menu hidden" id="profileMenu">
+
+    <div class="profile-menu-header">
+
+        <div class="profile-avatar large">
+            A
+        </div>
+
+        <div>
+            <strong id="menuProfileName">Utilisateur</strong>
+            <small id="menuProfileEmail">Compte AITHER</small>
+        </div>
+
+    </div>
+
+    <div class="profile-menu-divider"></div>
+
+    <button class="profile-menu-item" id="accountButton">
+        <span>Mon compte</span>
+    </button>
+
+    <button class="profile-menu-item" id="subscriptionButton">
+        <span>Abonnement et crédits</span>
+    </button>
+
+    <button class="profile-menu-item" id="settingsButton">
+        <span>Paramètres</span>
+    </button>
+
+    <button class="profile-menu-item" id="helpButton">
+        <span>Aide et assistance</span>
+    </button>
+
+    <div class="profile-menu-divider"></div>
+
+    <button class="profile-menu-item danger" id="logoutButton">
+        <span>Se déconnecter</span>
+    </button>
+
+</div>
+
+
+<!-- ================================= -->
+<!-- RECHERCHE HISTORIQUE -->
+<!-- ================================= -->
+
+<div class="modal-overlay hidden" id="searchModal">
+
+    <div class="modal-card">
+
+        <div class="modal-header">
+
+            <h3>Rechercher une conversation</h3>
+
+            <button class="icon-button"
+                    id="closeSearchModal"
+                    aria-label="Fermer">
+
+                <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M18 6L6 18M6 6L18 18"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"/>
+                </svg>
+
+            </button>
+
+        </div>
+
+        <div class="search-input-wrapper">
+
+            <svg viewBox="0 0 24 24" fill="none">
+                <circle cx="10.8" cy="10.8" r="6.8"
+                        stroke="currentColor"
+                        stroke-width="1.7"/>
+                <path d="M16 16L21 21"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"/>
+            </svg>
+
+            <input
+                type="search"
+                id="historySearchInput"
+                placeholder="Rechercher dans vos conversations..."
+            >
+
+        </div>
+
+        <div class="search-results" id="searchResults">
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- ================================= -->
+<!-- NOTIFICATIONS -->
+<!-- ================================= -->
+
+<div class="toast-container" id="toastContainer">
+
+    <div class="toast hidden" id="toastMessage">
+        <span id="toastText"></span>
+    </div>
+
+</div>
+
+
+<!-- ================================= -->
+<!-- SCRIPTS -->
+<!-- ================================= -->
+
+<script src="prompt.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
