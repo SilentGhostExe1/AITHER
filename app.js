@@ -2,16 +2,18 @@
 /* =====================================================
    AITHER — NEXORA ONE
    Application Engine
-   Version 1.1.0
+   Version 1.3.0
+   Supabase Authentication Integration
+   Settings & Subscription Integration
 ===================================================== */
 
 "use strict";
+
 
 /* =====================================================
    1. CONFIGURATION GLOBALE
 ===================================================== */
 
-// Partage le même objet avec le module frontend models.js.
 const AITHER = window.AITHER = Object.assign(
     window.AITHER || {},
     {
@@ -32,9 +34,18 @@ const AITHER = window.AITHER = Object.assign(
         isLoading: false,
         webSearchEnabled: false,
         attachments: [],
-        activeConversationId: null
+        activeConversationId: null,
+
+        user: null,
+        profile: null,
+        session: null
     }
 );
+
+let appInitializedForUserId = null;
+let pendingUserId = null;
+let interfaceListenersInitialized = false;
+
 
 /* =====================================================
    2. DOM ELEMENTS
@@ -98,6 +109,7 @@ const DOM = {
     toastText: document.getElementById("toastText")
 };
 
+
 /* =====================================================
    3. APPLICATION DATA
 ===================================================== */
@@ -106,6 +118,7 @@ let conversations = [];
 let activeConversation = null;
 let recognition = null;
 let toastTimeout = null;
+
 
 /* =====================================================
    4. UTILITIES
@@ -120,6 +133,7 @@ function generateId() {
         Math.random().toString(36).slice(2);
 }
 
+
 function escapeHTML(value) {
     return String(value ?? "").replace(
         /[&<>"']/g,
@@ -128,10 +142,11 @@ function escapeHTML(value) {
             "<": "&lt;",
             ">": "&gt;",
             '"': "&quot;",
-            "'": "&#039;"
+            "'": "&#39;"
         })[character]
     );
 }
+
 
 function showToast(message) {
     if (!DOM.toastMessage || !DOM.toastText) return;
@@ -146,28 +161,32 @@ function showToast(message) {
     }, 3200);
 }
 
-function getProfile() {
-    try {
-        const saved = localStorage.getItem(
-            AITHER.storage.profile
-        );
 
-        return saved ? JSON.parse(saved) : {
-            name: "Utilisateur",
-            email: "",
-            plan: "Forfait Free"
-        };
-
-    } catch (error) {
-        console.error("Profile loading error:", error);
-
-        return {
-            name: "Utilisateur",
-            email: "",
-            plan: "Forfait Free"
-        };
-    }
+function getSupabaseClient() {
+    return AITHER.Auth?.getClient?.() || null;
 }
+
+
+function getProfile() {
+    const profile = AITHER.profile || {};
+    const user = AITHER.user || {};
+
+    const name =
+        profile.display_name ||
+        user.user_metadata?.display_name ||
+        user.email?.split("@")[0] ||
+        "Utilisateur";
+
+    const plan = String(profile.plan || "FREE").toUpperCase();
+
+    return {
+        name,
+        email: profile.email || user.email || "",
+        plan: "Forfait " + plan,
+        avatar: profile.avatar_url || null
+    };
+}
+
 
 /* =====================================================
    5. PROFILE
@@ -179,13 +198,21 @@ function initializeProfile() {
     const name = profile.name || "Utilisateur";
     const initial = name.trim().charAt(0).toUpperCase() || "A";
 
-    if (DOM.profileName) DOM.profileName.textContent = name;
-    if (DOM.profilePlan) {
-        DOM.profilePlan.textContent = profile.plan || "Forfait Free";
+    if (DOM.profileName) {
+        DOM.profileName.textContent = name;
     }
 
-    if (DOM.profileAvatar) DOM.profileAvatar.textContent = initial;
-    if (DOM.menuProfileName) DOM.menuProfileName.textContent = name;
+    if (DOM.profilePlan) {
+        DOM.profilePlan.textContent = profile.plan;
+    }
+
+    if (DOM.profileAvatar) {
+        DOM.profileAvatar.textContent = initial;
+    }
+
+    if (DOM.menuProfileName) {
+        DOM.menuProfileName.textContent = name;
+    }
 
     if (DOM.menuProfileEmail) {
         DOM.menuProfileEmail.textContent =
@@ -194,11 +221,71 @@ function initializeProfile() {
 
     document.title = "AITHER — NEXORA ONE";
 
-    if (DOM.welcomeUser) DOM.welcomeUser.textContent = "";
+    if (DOM.welcomeUser) {
+        DOM.welcomeUser.textContent = "";
+    }
 }
 
+
 /* =====================================================
-   6. LOCAL STORAGE
+   6. USER-SPECIFIC LOCAL STORAGE
+===================================================== */
+
+function configureUserStorage(userId) {
+    const oldConversationsKey = "aither_conversations_v1";
+    const oldActiveKey = "aither_active_conversation_v1";
+
+    const userConversationsKey =
+        "aither_conversations_v1_" + userId;
+
+    const userActiveKey =
+        "aither_active_conversation_v1_" + userId;
+
+    // Migration de l'ancien historique local.
+    // L'ancien historique n'est pas supprimé.
+
+    try {
+        const existingHistory =
+            localStorage.getItem(userConversationsKey);
+
+        if (existingHistory === null) {
+            const oldHistory =
+                localStorage.getItem(oldConversationsKey);
+
+            if (oldHistory !== null) {
+                localStorage.setItem(
+                    userConversationsKey,
+                    oldHistory
+                );
+            }
+        }
+
+        const existingActive =
+            localStorage.getItem(userActiveKey);
+
+        if (existingActive === null) {
+            const oldActive =
+                localStorage.getItem(oldActiveKey);
+
+            if (oldActive !== null) {
+                localStorage.setItem(
+                    userActiveKey,
+                    oldActive
+                );
+            }
+        }
+
+    } catch (error) {
+        console.error("History migration error:", error);
+    }
+
+    AITHER.storage.conversations = userConversationsKey;
+    AITHER.storage.activeConversation = userActiveKey;
+}
+
+
+/* =====================================================
+   7. LOCAL HISTORY
 ===================================================== */
 
 function loadConversations() {
@@ -223,27 +310,30 @@ function loadConversations() {
     }
 }
 
+
 function saveConversations() {
     try {
         localStorage.setItem(
             AITHER.storage.conversations,
             JSON.stringify(conversations)
         );
+
     } catch (error) {
         console.error("History saving error:", error);
         showToast("Impossible de sauvegarder l'historique.");
     }
 }
 
+
 function getConversationById(id) {
     return conversations.find(item => item.id === id) || null;
 }
 
+
 /* =====================================================
-   7. CREATE CONVERSATION
+   8. CREATE CONVERSATION
 ===================================================== */
 
-// Crée une conversation sans effacer la conversation active.
 function createConversation() {
     const conversation = {
         id: generateId(),
@@ -269,14 +359,15 @@ function createConversation() {
     return conversation;
 }
 
-// Le bouton Nouvelle discussion revient simplement à l'accueil.
+
 function startNewChat() {
     showWelcomeScreen();
     closeSidebar();
 }
 
+
 /* =====================================================
-   8. LOAD CONVERSATION
+   9. LOAD CONVERSATION
 ===================================================== */
 
 function openConversation(id) {
@@ -306,8 +397,9 @@ function openConversation(id) {
     scrollToBottom();
 }
 
+
 /* =====================================================
-   9. DELETE CONVERSATION
+   10. DELETE CONVERSATION
 ===================================================== */
 
 function deleteConversation(id) {
@@ -329,11 +421,14 @@ function deleteConversation(id) {
     showToast("Conversation supprimée.");
 }
 
+
 /* =====================================================
-   10. RENDER HISTORY
+   11. RENDER HISTORY
 ===================================================== */
 
 function renderHistory() {
+    if (!DOM.historyList || !DOM.historyEmpty) return;
+
     DOM.historyList.innerHTML = "";
 
     if (conversations.length === 0) {
@@ -382,8 +477,9 @@ function renderHistory() {
     });
 }
 
+
 /* =====================================================
-   11. WELCOME SCREEN
+   12. WELCOME SCREEN
 ===================================================== */
 
 function showWelcomeScreen() {
@@ -414,8 +510,9 @@ function showWelcomeScreen() {
     DOM.promptInput.focus();
 }
 
+
 /* =====================================================
-   12. MESSAGE TITLE
+   13. MESSAGE TITLE
 ===================================================== */
 
 function updateConversationTitle(conversation) {
@@ -440,14 +537,14 @@ function updateConversationTitle(conversation) {
     renderHistory();
 }
 
+
 /* =====================================================
-   13. MARKDOWN RENDERING
+   14. MARKDOWN RENDERING
 ===================================================== */
 
 function renderMarkdown(text) {
     let html = escapeHTML(text);
 
-    // Code blocks
     html = html.replace(
         /```([\w-]*)\n?([\s\S]*?)```/g,
         (match, language, code) => {
@@ -455,36 +552,33 @@ function renderMarkdown(text) {
         }
     );
 
-    // Inline code
     html = html.replace(
         /`([^`\n]+)`/g,
         "<code>$1</code>"
     );
 
-    // Headings
     html = html.replace(/^### (.+)$/gm, "<h3>$1</h3>");
     html = html.replace(/^## (.+)$/gm, "<h2>$1</h2>");
     html = html.replace(/^# (.+)$/gm, "<h1>$1</h1>");
 
-    // Bold and italic
     html = html.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
     html = html.replace(/\*(.*?)\*/g, "<em>$1</em>");
 
-    // Lists
     html = html.replace(
         /(?:^|\n)((?:\s*[-*] .+(?:\n|$))+)/g,
         (match, block) => {
             const items = block
                 .trim()
                 .split("\n")
-                .map(line => `<li>${line.replace(/^\s*[-*] /, "")}</li>`)
+                .map(line =>
+                    `<li>${line.replace(/^\s*[-*] /, "")}</li>`
+                )
                 .join("");
 
             return `\n<ul>${items}</ul>\n`;
         }
     );
 
-    // Paragraphs
     html = html
         .split(/\n{2,}/)
         .map(block => {
@@ -503,8 +597,9 @@ function renderMarkdown(text) {
     return html;
 }
 
+
 /* =====================================================
-   14. RENDER MESSAGE
+   15. RENDER MESSAGE
 ===================================================== */
 
 function renderMessage(message, animate = true) {
@@ -516,7 +611,9 @@ function renderMessage(message, animate = true) {
         ? "message message-user"
         : "message message-assistant";
 
-    if (!animate) wrapper.style.animation = "none";
+    if (!animate) {
+        wrapper.style.animation = "none";
+    }
 
     const header = document.createElement("div");
     header.className = "message-header";
@@ -569,13 +666,16 @@ function renderMessage(message, animate = true) {
 
     DOM.messagesList.appendChild(wrapper);
 
-    if (animate) scrollToBottom();
+    if (animate) {
+        scrollToBottom();
+    }
 
     return wrapper;
 }
 
+
 /* =====================================================
-   15. ADD MESSAGE
+   16. ADD MESSAGE
 ===================================================== */
 
 function addMessage(role, content) {
@@ -604,8 +704,9 @@ function addMessage(role, content) {
     return message;
 }
 
+
 /* =====================================================
-   16. SCROLL
+   17. SCROLL
 ===================================================== */
 
 function scrollToBottom() {
@@ -617,8 +718,9 @@ function scrollToBottom() {
     });
 }
 
+
 /* =====================================================
-   17. TYPING INDICATOR
+   18. TYPING INDICATOR
 ===================================================== */
 
 function setLoading(value) {
@@ -629,43 +731,65 @@ function setLoading(value) {
     DOM.sendButton.disabled =
         value || !DOM.promptInput.value.trim();
 
-    if (value) scrollToBottom();
+    if (value) {
+        scrollToBottom();
+    }
 }
 
-/* =====================================================
-   18. SEND BUTTON
-===================================================== */
 
 function updateSendButton() {
     const hasText = DOM.promptInput.value.trim().length > 0;
 
-    DOM.sendButton.disabled = !hasText || AITHER.isLoading;
+    DOM.sendButton.disabled =
+        !hasText || AITHER.isLoading;
 }
+
 
 /* =====================================================
    19. MODEL SELECTION
 ===================================================== */
 
 function getSelectedModelId() {
-    // Valeur définie par models.js.
     return AITHER.selectedModel || "nexora-one";
 }
 
-// Écoute les changements du sélecteur de modèles.
+
 window.addEventListener("aither:model-change", event => {
     const modelId = event.detail?.modelId;
 
     if (modelId) {
         AITHER.selectedModel = modelId;
-        console.log("Modèle AITHER sélectionné :", modelId);
+
+        console.log(
+            "Modèle AITHER sélectionné :",
+            modelId
+        );
     }
 });
 
+
 /* =====================================================
-   20. GROQ BACKEND REQUEST
+   20. AUTHENTICATED GROQ BACKEND REQUEST
 ===================================================== */
 
 async function requestAIResponse(conversation) {
+    const client = getSupabaseClient();
+
+    if (!client) {
+        throw new Error("Service d'authentification indisponible.");
+    }
+
+    const { data: sessionData, error: sessionError } =
+        await client.auth.getSession();
+
+    if (sessionError || !sessionData?.session?.access_token) {
+        throw new Error(
+            "Votre session a expiré. Veuillez vous reconnecter."
+        );
+    }
+
+    const accessToken = sessionData.session.access_token;
+
     const messages = conversation.messages.map(message => ({
         role: message.role,
         content: message.content
@@ -675,19 +799,16 @@ async function requestAIResponse(conversation) {
         method: "POST",
 
         headers: {
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + accessToken
         },
 
         credentials: "same-origin",
 
         body: JSON.stringify({
             conversationId: conversation.id,
-
-            // Identifiant public AITHER, jamais le nom du modèle Groq.
             modelId: getSelectedModelId(),
-
             messages,
-
             webSearch: AITHER.webSearchEnabled
         })
     });
@@ -696,9 +817,23 @@ async function requestAIResponse(conversation) {
 
     try {
         data = await response.json();
+
     } catch (error) {
         throw new Error(
             "Le serveur a renvoyé une réponse invalide."
+        );
+    }
+
+    if (response.status === 401) {
+        throw new Error(
+            "Session invalide. Veuillez vous reconnecter."
+        );
+    }
+
+    if (response.status === 429) {
+        throw new Error(
+            data.error ||
+            "Limite de requêtes atteinte. Réessayez plus tard."
         );
     }
 
@@ -729,6 +864,7 @@ async function requestAIResponse(conversation) {
     return reply.trim();
 }
 
+
 /* =====================================================
    21. SEND MESSAGE
 ===================================================== */
@@ -740,6 +876,11 @@ async function sendMessage() {
 
     if (!text) return;
 
+    if (!AITHER.user) {
+        showToast("Connectez-vous pour utiliser NEXORA ONE.");
+        return;
+    }
+
     if (AITHER.attachments.length > 0) {
         showToast(
             "L'envoi des pièces jointes sera activé avec leur backend."
@@ -747,12 +888,10 @@ async function sendMessage() {
         return;
     }
 
-    // Créer une seule conversation si nécessaire.
     if (!activeConversation) {
         createConversation();
     }
 
-    // Basculer automatiquement vers l'écran de discussion.
     DOM.welcomeScreen.classList.add("hidden");
     DOM.chatScreen.classList.remove("hidden");
 
@@ -761,7 +900,6 @@ async function sendMessage() {
 
     updateSendButton();
 
-    // Ajouter le message utilisateur avant l'appel API.
     addMessage("user", text);
 
     setLoading(true);
@@ -786,6 +924,7 @@ async function sendMessage() {
         scrollToBottom();
     }
 }
+
 
 /* =====================================================
    22. ATTACHMENTS
@@ -825,6 +964,7 @@ function renderAttachments() {
     });
 }
 
+
 function initializeAttachments() {
     DOM.attachmentButton.addEventListener("click", () => {
         DOM.fileInput.click();
@@ -852,6 +992,7 @@ function initializeAttachments() {
     });
 }
 
+
 /* =====================================================
    23. WEB SEARCH CONTROL
 ===================================================== */
@@ -872,6 +1013,7 @@ function initializeWebSearch() {
         );
     });
 }
+
 
 /* =====================================================
    24. VOICE INPUT
@@ -925,11 +1067,13 @@ function initializeVoiceInput() {
         try {
             recognition.start();
             DOM.microphoneButton.classList.add("active");
+
         } catch (error) {
             showToast("La dictée vocale est déjà active.");
         }
     });
 }
+
 
 /* =====================================================
    25. INPUT RESIZE
@@ -943,6 +1087,7 @@ function autoResizeInput() {
 
     updateSendButton();
 }
+
 
 function initializeInput() {
     DOM.promptInput.addEventListener("input", autoResizeInput);
@@ -960,6 +1105,7 @@ function initializeInput() {
 
     DOM.sendButton.addEventListener("click", sendMessage);
 }
+
 
 /* =====================================================
    26. SUGGESTIONS
@@ -980,6 +1126,7 @@ function initializeSuggestions() {
     });
 }
 
+
 /* =====================================================
    27. SIDEBAR
 ===================================================== */
@@ -989,16 +1136,19 @@ function openSidebar() {
     DOM.sidebarOverlay.classList.add("visible");
 }
 
+
 function closeSidebar() {
     DOM.sidebar.classList.remove("open");
     DOM.sidebarOverlay.classList.remove("visible");
 }
+
 
 function initializeSidebar() {
     DOM.sidebarOpen.addEventListener("click", openSidebar);
     DOM.sidebarClose.addEventListener("click", closeSidebar);
     DOM.sidebarOverlay.addEventListener("click", closeSidebar);
 }
+
 
 /* =====================================================
    28. NEW CHAT
@@ -1009,15 +1159,23 @@ function initializeNewChat() {
     DOM.newChatTopButton.addEventListener("click", startNewChat);
 }
 
+
 /* =====================================================
    29. PROFILE MENU
 ===================================================== */
 
 function initializeProfileMenu() {
+
+    // Ouverture et fermeture du menu profil
+
     DOM.profileButton.addEventListener("click", event => {
         event.stopPropagation();
+
         DOM.profileMenu.classList.toggle("hidden");
     });
+
+
+    // Fermeture lorsque l'utilisateur clique ailleurs
 
     document.addEventListener("click", event => {
         if (
@@ -1028,36 +1186,53 @@ function initializeProfileMenu() {
         }
     });
 
-    DOM.upgradeButton.addEventListener("click", () => {
-        showToast("Les abonnements AITHER seront bientôt disponibles.");
-        closeSidebar();
-    });
 
-    DOM.subscriptionButton.addEventListener("click", () => {
-        showToast("La gestion des abonnements sera bientôt disponible.");
-        DOM.profileMenu.classList.add("hidden");
-    });
-
-    DOM.accountButton.addEventListener("click", () => {
-        showToast("La gestion du compte sera bientôt disponible.");
-        DOM.profileMenu.classList.add("hidden");
-    });
-
-    DOM.settingsButton.addEventListener("click", () => {
-        showToast("Les paramètres seront bientôt disponibles.");
-        DOM.profileMenu.classList.add("hidden");
-    });
+    // Aide et assistance
 
     DOM.helpButton.addEventListener("click", () => {
-        showToast("Le centre d'assistance sera bientôt disponible.");
         DOM.profileMenu.classList.add("hidden");
+
+        showToast(
+            "Le centre d'assistance sera bientôt disponible."
+        );
     });
 
-    DOM.logoutButton.addEventListener("click", () => {
-        showToast("La déconnexion sera activée avec l'authentification.");
+
+    // Déconnexion
+
+    DOM.logoutButton.addEventListener("click", async () => {
+
         DOM.profileMenu.classList.add("hidden");
+
+        const auth = AITHER.Auth;
+
+        if (!auth?.signOut) {
+            showToast("Service de déconnexion indisponible.");
+            return;
+        }
+
+        DOM.logoutButton.disabled = true;
+
+        try {
+            const result = await auth.signOut();
+
+            if (result?.error) {
+                throw result.error;
+            }
+
+            showToast("Déconnexion effectuée.");
+
+        } catch (error) {
+            console.error("[AITHER LOGOUT]", error);
+
+            showToast("Impossible de vous déconnecter.");
+
+        } finally {
+            DOM.logoutButton.disabled = false;
+        }
     });
 }
+
 
 /* =====================================================
    30. SEARCH HISTORY
@@ -1066,10 +1241,12 @@ function initializeProfileMenu() {
 function initializeHistorySearch() {
     DOM.searchHistoryButton.addEventListener("click", () => {
         DOM.searchModal.classList.remove("hidden");
+
         DOM.historySearchInput.value = "";
         DOM.searchResults.innerHTML = "";
 
         DOM.historySearchInput.focus();
+
         closeSidebar();
     });
 
@@ -1122,6 +1299,7 @@ function initializeHistorySearch() {
 
             button.addEventListener("click", () => {
                 DOM.searchModal.classList.add("hidden");
+
                 openConversation(conversation.id);
             });
 
@@ -1129,6 +1307,7 @@ function initializeHistorySearch() {
         });
     });
 }
+
 
 /* =====================================================
    31. RESTORE LAST CONVERSATION
@@ -1141,10 +1320,12 @@ function restoreLastConversation() {
 
     if (savedId && getConversationById(savedId)) {
         openConversation(savedId);
+
     } else {
         showWelcomeScreen();
     }
 }
+
 
 /* =====================================================
    32. KEYBOARD SHORTCUTS
@@ -1171,21 +1352,13 @@ function initializeKeyboardShortcuts() {
     });
 }
 
+
 /* =====================================================
-   33. APPLICATION INITIALIZATION
+   33. INITIALIZE INTERFACE
 ===================================================== */
 
-function initializeAITHER() {
-    console.log("--------------------------------");
-    console.log("AITHER INITIALIZING");
-    console.log("Product:", AITHER.name);
-    console.log("Assistant:", AITHER.model);
-    console.log("--------------------------------");
-
-    loadConversations();
-
-    initializeProfile();
-    renderHistory();
+function initializeInterfaceListeners() {
+    if (interfaceListenersInitialized) return;
 
     initializeSidebar();
     initializeNewChat();
@@ -1199,12 +1372,194 @@ function initializeAITHER() {
     initializeVoiceInput();
     initializeKeyboardShortcuts();
 
-    restoreLastConversation();
-
-    console.log("AITHER interface initialized.");
+    interfaceListenersInitialized = true;
 }
 
-document.addEventListener(
-    "DOMContentLoaded",
-    initializeAITHER
-);
+
+/* =====================================================
+   34. LOAD AUTHENTICATED PROFILE
+===================================================== */
+
+async function loadAuthenticatedProfile(user) {
+    const client = getSupabaseClient();
+
+    if (!client || !user) {
+        throw new Error(
+            "Utilisateur ou client Supabase introuvable."
+        );
+    }
+
+    const { data, error } = await client
+        .from("profiles")
+        .select("id, display_name, email, avatar_url, plan, created_at")
+        .eq("id", user.id)
+        .maybeSingle();
+
+    if (error) {
+        console.error("[AITHER PROFILE]", error);
+    }
+
+    // Les métadonnées Auth servent de solution de secours
+    // si le profil n'est pas encore disponible.
+
+    AITHER.user = user;
+
+    AITHER.profile = data || {
+        id: user.id,
+
+        display_name:
+            user.user_metadata?.display_name ||
+            user.email?.split("@")[0] ||
+            "Utilisateur",
+
+        email: user.email || "",
+        avatar_url: null,
+        plan: "FREE"
+    };
+}
+
+
+/* =====================================================
+   35. START APPLICATION FOR USER
+===================================================== */
+
+async function startAppForSession(session) {
+    const user = session?.user;
+
+    if (!user) return;
+
+    if (appInitializedForUserId === user.id) return;
+    if (pendingUserId === user.id) return;
+
+    pendingUserId = user.id;
+
+    try {
+        AITHER.session = session;
+
+        await loadAuthenticatedProfile(user);
+
+        configureUserStorage(user.id);
+
+        loadConversations();
+
+        initializeProfile();
+        renderHistory();
+
+        initializeInterfaceListeners();
+
+        restoreLastConversation();
+
+        appInitializedForUserId = user.id;
+
+        console.log("--------------------------------");
+        console.log("AITHER INITIALIZED");
+        console.log("Product:", AITHER.name);
+        console.log("Assistant:", AITHER.model);
+        console.log("Authenticated user:", user.id);
+        console.log("--------------------------------");
+
+    } catch (error) {
+        console.error("[AITHER INITIALIZATION]", error);
+
+        showToast(
+            "Impossible de charger votre espace AITHER."
+        );
+
+    } finally {
+        pendingUserId = null;
+    }
+}
+
+
+/* =====================================================
+   36. AUTHENTICATION LISTENER
+===================================================== */
+
+async function initializeAITHER() {
+    console.log("AITHER: waiting for authentication...");
+
+    const client = getSupabaseClient();
+
+    if (!client) {
+        console.error(
+            "AITHER Auth client unavailable. Vérifie auth.js."
+        );
+
+        showToast(
+            "Le service d'authentification est indisponible."
+        );
+
+        return;
+    }
+
+    // Écoute les connexions, déconnexions et changements de session.
+
+    client.auth.onAuthStateChange((event, session) => {
+
+        if (event === "SIGNED_OUT") {
+            AITHER.user = null;
+            AITHER.profile = null;
+            AITHER.session = null;
+
+            appInitializedForUserId = null;
+            pendingUserId = null;
+
+            conversations = [];
+            activeConversation = null;
+
+            return;
+        }
+
+        if (
+            session?.user &&
+            [
+                "SIGNED_IN",
+                "INITIAL_SESSION",
+                "TOKEN_REFRESHED",
+                "USER_UPDATED"
+            ].includes(event)
+        ) {
+            // On laisse le callback Supabase se terminer avant
+            // d'effectuer d'autres requêtes réseau.
+
+            setTimeout(() => {
+                startAppForSession(session);
+            }, 0);
+        }
+    });
+
+    // Vérification de la session existante.
+
+    try {
+        const { data, error } = await client.auth.getSession();
+
+        if (error) throw error;
+
+        if (data?.session?.user) {
+            await startAppForSession(data.session);
+        }
+
+    } catch (error) {
+        console.error("[AITHER SESSION]", error);
+
+        showToast(
+            "Impossible de vérifier votre session."
+        );
+    }
+}
+
+
+/* =====================================================
+   37. APPLICATION START
+===================================================== */
+
+if (document.readyState === "loading") {
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeAITHER,
+        { once: true }
+    );
+
+} else {
+    initializeAITHER();
+}
