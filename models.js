@@ -306,7 +306,7 @@
 
       const provider = document.createElement("div");
       provider.className = "aither-model-provider";
-      provider.textContent = "Groq";
+      provider.textContent = "AITHER";
 
       info.append(name, provider);
 
