@@ -1,7 +1,8 @@
 
 /* ==========================================
    AITHER — NEXORA ONE MODEL SELECTOR
-   Frontend model management
+   Responsive Frontend Model Management
+   Version 1.1.0
 ========================================== */
 
 (function () {
@@ -13,7 +14,8 @@
   const AITHER = window.AITHER || (window.AITHER = {});
 
   AITHER.models = [];
-  AITHER.selectedModel = localStorage.getItem(STORAGE_KEY) || null;
+  AITHER.selectedModel =
+    localStorage.getItem(STORAGE_KEY) || null;
 
   let selector;
   let menu;
@@ -21,7 +23,7 @@
   let isLoading = false;
 
   /* ==========================================
-     STYLES
+     RESPONSIVE STYLES
   ========================================== */
 
   function injectStyles() {
@@ -32,21 +34,29 @@
 
     style.textContent = `
       .aither-model-menu {
-        position: absolute;
-        top: calc(100% + 12px);
-        left: 50%;
-        transform: translateX(-50%);
-        width: min(340px, calc(100vw - 32px));
-        max-height: 430px;
+        position: fixed;
+        width: 340px;
+        max-width: calc(100vw - 24px);
+        max-height: min(430px, calc(100vh - 100px));
+        overflow-x: hidden;
         overflow-y: auto;
+
         padding: 10px;
+
         background: #17171c;
         border: 1px solid rgba(255,255,255,.10);
         border-radius: 16px;
+
         box-shadow: 0 18px 55px rgba(0,0,0,.45);
+
         z-index: 10000;
         display: none;
         color: #fff;
+
+        box-sizing: border-box;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: #555 #17171c;
       }
 
       .aither-model-menu.open {
@@ -57,11 +67,11 @@
       @keyframes aitherModelOpen {
         from {
           opacity: 0;
-          margin-top: -5px;
+          transform: translateY(-5px);
         }
         to {
           opacity: 1;
-          margin-top: 0;
+          transform: translateY(0);
         }
       }
 
@@ -76,18 +86,25 @@
 
       .aither-model-item {
         width: 100%;
+        min-width: 0;
+
         border: 0;
         background: transparent;
         color: #f4f4f7;
-        padding: 12px 11px;
+
+        padding: 13px 11px;
+
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
+
         text-align: left;
         border-radius: 10px;
         cursor: pointer;
         transition: background .18s ease;
+
+        box-sizing: border-box;
       }
 
       .aither-model-item:hover {
@@ -98,10 +115,17 @@
         background: rgba(124,92,255,.13);
       }
 
+      .aither-model-item > div:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+
       .aither-model-name {
         font-size: 13px;
         font-weight: 600;
+        line-height: 1.5;
         overflow-wrap: anywhere;
+        white-space: normal;
       }
 
       .aither-model-provider {
@@ -134,15 +158,27 @@
         cursor: pointer;
       }
 
-      .topbar-center {
-        position: relative;
-      }
-
       @media (max-width: 480px) {
         .aither-model-menu {
-          left: 0;
-          transform: none;
-          width: min(320px, calc(100vw - 28px));
+          width: min(340px, calc(100vw - 20px));
+          max-width: calc(100vw - 20px);
+          max-height: min(380px, calc(100dvh - 90px));
+          border-radius: 14px;
+          padding: 8px;
+        }
+
+        .aither-model-item {
+          padding: 13px 10px;
+        }
+
+        .aither-model-name {
+          font-size: 13px;
+        }
+      }
+
+      @media (max-height: 500px) {
+        .aither-model-menu {
+          max-height: calc(100dvh - 70px);
         }
       }
     `;
@@ -171,9 +207,61 @@
       </div>
     `;
 
-    selector.parentElement.appendChild(menu);
+    document.body.appendChild(menu);
 
     list = menu.querySelector("#aitherModelList");
+  }
+
+  /* ==========================================
+     RESPONSIVE MENU POSITION
+  ========================================== */
+
+  function positionMenu() {
+    if (!selector || !menu) return;
+
+    const rect = selector.getBoundingClientRect();
+
+    const viewportWidth = document.documentElement.clientWidth;
+    const viewportHeight = window.visualViewport
+      ? window.visualViewport.height
+      : window.innerHeight;
+
+    const margin = 10;
+    const gap = 10;
+
+    const menuWidth = Math.min(340, viewportWidth - margin * 2);
+
+    let left = rect.left + rect.width / 2 - menuWidth / 2;
+
+    left = Math.max(
+      margin,
+      Math.min(left, viewportWidth - menuWidth - margin)
+    );
+
+    const availableBelow =
+      viewportHeight - rect.bottom - gap - margin;
+
+    const availableAbove =
+      rect.top - gap - margin;
+
+    let top;
+    let maxHeight;
+
+    if (availableBelow >= 180 || availableBelow >= availableAbove) {
+      top = rect.bottom + gap;
+      maxHeight = Math.max(120, availableBelow);
+    } else {
+      maxHeight = Math.max(120, availableAbove);
+      top = Math.max(
+        margin,
+        rect.top - gap - Math.min(menu.scrollHeight, maxHeight)
+      );
+    }
+
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+    menu.style.width = menuWidth + "px";
+    menu.style.maxHeight = maxHeight + "px";
   }
 
   /* ==========================================
@@ -183,6 +271,8 @@
   function openMenu() {
     menu.classList.add("open");
     selector.setAttribute("aria-expanded", "true");
+
+    positionMenu();
 
     if (AITHER.models.length === 0) {
       loadModels();
@@ -228,7 +318,9 @@
       const data = await response.json();
 
       if (!response.ok || !data.success) {
-        throw new Error(data.error || "Impossible de charger les modèles.");
+        throw new Error(
+          data.error || "Impossible de charger les modèles."
+        );
       }
 
       if (!Array.isArray(data.models)) {
@@ -242,22 +334,27 @@
       );
 
       if (AITHER.models.length === 0) {
-        throw new Error("Aucun modèle disponible actuellement.");
+        throw new Error(
+          "Aucun modèle disponible actuellement."
+        );
       }
 
-      // Si le modèle mémorisé n'existe plus, sélectionner le premier.
       const savedModelExists = AITHER.models.some(
         model => model.id === AITHER.selectedModel
       );
 
       if (!savedModelExists) {
         AITHER.selectedModel = AITHER.models[0].id;
-        localStorage.setItem(STORAGE_KEY, AITHER.selectedModel);
+
+        localStorage.setItem(
+          STORAGE_KEY,
+          AITHER.selectedModel
+        );
       }
 
       renderModels();
+      positionMenu();
 
-      // Informer l'application du modèle sélectionné.
       notifyModelChange(AITHER.selectedModel);
 
     } catch (error) {
@@ -291,12 +388,15 @@
     list.innerHTML = "";
 
     AITHER.models.forEach(model => {
-      const isSelected = model.id === AITHER.selectedModel;
+      const isSelected =
+        model.id === AITHER.selectedModel;
 
       const button = document.createElement("button");
+
       button.type = "button";
       button.className =
-        "aither-model-item" + (isSelected ? " selected" : "");
+        "aither-model-item" +
+        (isSelected ? " selected" : "");
 
       const info = document.createElement("div");
 
@@ -329,7 +429,9 @@
   ========================================== */
 
   function selectModel(modelId) {
-    const model = AITHER.models.find(item => item.id === modelId);
+    const model = AITHER.models.find(
+      item => item.id === modelId
+    );
 
     if (!model) return;
 
@@ -347,7 +449,9 @@
   ========================================== */
 
   function notifyModelChange(modelId) {
-    const model = AITHER.models.find(item => item.id === modelId);
+    const model = AITHER.models.find(
+      item => item.id === modelId
+    );
 
     window.dispatchEvent(
       new CustomEvent("aither:model-change", {
@@ -367,7 +471,9 @@
     selector = document.getElementById("modelSelector");
 
     if (!selector) {
-      console.error("AITHER: bouton modelSelector introuvable.");
+      console.error(
+        "AITHER: bouton modelSelector introuvable."
+      );
       return;
     }
 
@@ -393,9 +499,35 @@
         closeMenu();
       }
     });
+
+    window.addEventListener("resize", () => {
+      if (menu.classList.contains("open")) {
+        positionMenu();
+      }
+    });
+
+    window.addEventListener("scroll", () => {
+      if (menu.classList.contains("open")) {
+        positionMenu();
+      }
+    }, true);
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener(
+        "resize",
+        () => {
+          if (menu.classList.contains("open")) {
+            positionMenu();
+          }
+        }
+      );
+    }
   }
 
-  // API publique du module.
+  /* ==========================================
+     PUBLIC API
+  ========================================== */
+
   AITHER.ModelSelector = {
     init,
     loadModels,
