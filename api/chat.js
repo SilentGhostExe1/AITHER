@@ -20,7 +20,7 @@ const GROQ_API_URL =
 const AITHER_MODELS = {
     "nexora-one": {
         name: "NEXORA ONE",
-        providerModel: "openai/gpt-oss-120b",
+        providerModel: "openai/gpt-oss-20b",
         status: "active"
     }
 };
