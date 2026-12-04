@@ -2,13 +2,16 @@
 /* =====================================================
    AITHER — NEXORA ONE
    Secure AI Chat Backend
-   Version 2.1.0
+   Version 2.2.0
 
    Supabase Authentication
    Supabase Conversation Storage
    Anti-Abuse Protection
    Groq AI Integration
+   Improved Database Diagnostics
 ===================================================== */
+
+"use strict";
 
 const GROQ_API_URL =
     "https://api.groq.com/openai/v1/chat/completions";
@@ -70,43 +73,80 @@ function getSupabaseConfig() {
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
     if (!url || !anonKey || !serviceKey) {
-        throw new Error("Configuration Supabase incomplète.");
+        const error = new Error("SUPABASE_CONFIGURATION_ERROR");
+        error.code = "SUPABASE_CONFIGURATION_ERROR";
+        throw error;
     }
 
     return {
-        url: url.replace(/\/$/, ""),
+        url: url.replace(/\/+$/, ""),
         anonKey,
         serviceKey
     };
 }
 
 /* =====================================================
-   4. SUPABASE REST HELPER
+   4. ERROR HELPER
+===================================================== */
+
+function createBackendError(message, status, code) {
+
+    const error = new Error(message);
+
+    error.status = status || 500;
+    error.code = code || "BACKEND_ERROR";
+
+    return error;
+}
+
+/* =====================================================
+   5. SUPABASE REST HELPER
 ===================================================== */
 
 async function supabaseRequest(path, options = {}) {
 
     const config = getSupabaseConfig();
 
-    const response = await fetch(
-        `${config.url}/rest/v1/${path}`,
-        {
-            ...options,
+    let response;
 
-            headers: {
-                "apikey": config.serviceKey,
-                "Authorization": `Bearer ${config.serviceKey}`,
-                "Content-Type": "application/json",
-                ...options.headers
+    try {
+
+        response = await fetch(
+            `${config.url}/rest/v1/${path}`,
+            {
+                ...options,
+
+                headers: {
+                    "apikey": config.serviceKey,
+                    "Authorization": `Bearer ${config.serviceKey}`,
+                    "Content-Type": "application/json",
+                    ...options.headers
+                },
+
+                cache: "no-store"
             }
-        }
-    );
+        );
+
+    } catch (error) {
+
+        console.error(
+            "[AITHER SUPABASE NETWORK]",
+            error.message
+        );
+
+        throw createBackendError(
+            "SUPABASE_NETWORK_ERROR",
+            502,
+            "SUPABASE_NETWORK_ERROR"
+        );
+    }
 
     const responseText = await response.text();
 
     let data = null;
 
     if (responseText) {
+
         try {
             data = JSON.parse(responseText);
         } catch {
@@ -116,31 +156,32 @@ async function supabaseRequest(path, options = {}) {
 
     if (!response.ok) {
 
-        console.error(
-            "[AITHER SUPABASE]",
+        console.error("[AITHER SUPABASE ERROR]", {
+            status: response.status,
+            code: data?.code || null,
+            message: data?.message || null,
+            details: data?.details || null,
+            hint: data?.hint || null
+        });
+
+        throw createBackendError(
+            "SUPABASE_REQUEST_FAILED",
             response.status,
-            data
+            data?.code || "SUPABASE_REQUEST_FAILED"
         );
-
-        const error = new Error(
-            "Erreur de communication avec Supabase."
-        );
-
-        error.status = response.status;
-
-        throw error;
     }
 
     return data;
 }
 
 /* =====================================================
-   5. AUTHENTICATION
+   6. AUTHENTICATION
 ===================================================== */
 
 async function authenticateUser(req) {
 
-    const authorization = req.headers.authorization || "";
+    const authorization =
+        req.headers.authorization || "";
 
     if (!authorization.startsWith("Bearer ")) {
         return null;
@@ -162,7 +203,9 @@ async function authenticateUser(req) {
             headers: {
                 "apikey": config.anonKey,
                 "Authorization": `Bearer ${token}`
-            }
+            },
+
+            cache: "no-store"
         }
     );
 
@@ -180,7 +223,7 @@ async function authenticateUser(req) {
 }
 
 /* =====================================================
-   6. RATE LIMITING
+   7. RATE LIMITING
 ===================================================== */
 
 async function checkRateLimit(userId) {
@@ -215,7 +258,7 @@ async function checkRateLimit(userId) {
 }
 
 /* =====================================================
-   7. UUID VALIDATION
+   8. UUID VALIDATION
 ===================================================== */
 
 function isValidUUID(value) {
@@ -225,7 +268,7 @@ function isValidUUID(value) {
 }
 
 /* =====================================================
-   8. MESSAGE VALIDATION
+   9. MESSAGE VALIDATION
 ===================================================== */
 
 function validateMessages(incomingMessages) {
@@ -284,7 +327,7 @@ function validateMessages(incomingMessages) {
 }
 
 /* =====================================================
-   9. SAVE CONVERSATION AND USER MESSAGE
+   10. SAVE CONVERSATION AND USER MESSAGE
 ===================================================== */
 
 async function saveConversation(
@@ -304,18 +347,20 @@ async function saveConversation(
     );
 
     if (!Array.isArray(existing)) {
-        throw new Error("Réponse Supabase invalide.");
+        throw createBackendError(
+            "INVALID_CONVERSATION_RESPONSE"
+        );
     }
 
     if (existing.length > 0) {
 
-        // Vérifier le propriétaire.
-
         if (existing[0].user_id !== userId) {
-            throw new Error("CONVERSATION_ACCESS_DENIED");
+            throw createBackendError(
+                "CONVERSATION_ACCESS_DENIED",
+                403,
+                "CONVERSATION_ACCESS_DENIED"
+            );
         }
-
-        // Actualiser la conversation.
 
         await supabaseRequest(
             `conversations?id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(userId)}`,
@@ -334,8 +379,6 @@ async function saveConversation(
         );
 
     } else {
-
-        // Créer une nouvelle conversation.
 
         const title = latestUserMessage
             .replace(/\s+/g, " ")
@@ -361,20 +404,26 @@ async function saveConversation(
         );
     }
 
-    // Récupérer l'historique déjà enregistré.
-    // Les messages assistant provenant du navigateur
-    // ne sont jamais considérés comme fiables.
+    /*
+       Récupérer les 29 messages les plus récents.
+       DESC permet de récupérer les derniers messages.
+       reverse() remet ensuite l'ordre chronologique.
+    */
 
     const previousMessages = await supabaseRequest(
-        `messages?conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(userId)}&select=role,content&order=created_at.asc&limit=29`,
+        `messages?conversation_id=eq.${encodeURIComponent(conversationId)}&user_id=eq.${encodeURIComponent(userId)}&select=role,content&order=created_at.desc&limit=29`,
         {
             method: "GET"
         }
     );
 
     if (!Array.isArray(previousMessages)) {
-        throw new Error("Historique Supabase invalide.");
+        throw createBackendError(
+            "INVALID_MESSAGE_HISTORY"
+        );
     }
+
+    previousMessages.reverse();
 
     // Enregistrer le nouveau message utilisateur.
 
@@ -396,8 +445,6 @@ async function saveConversation(
         }
     );
 
-    // Construire le contexte fiable pour NEXORA ONE.
-
     return [
         ...previousMessages,
         {
@@ -408,7 +455,7 @@ async function saveConversation(
 }
 
 /* =====================================================
-   10. SAVE ASSISTANT RESPONSE
+   11. SAVE ASSISTANT RESPONSE
 ===================================================== */
 
 async function saveAssistantMessage(
@@ -452,7 +499,7 @@ async function saveAssistantMessage(
 }
 
 /* =====================================================
-   11. GROQ REQUEST
+   12. GROQ REQUEST
 ===================================================== */
 
 async function generateAIResponse(
@@ -461,72 +508,100 @@ async function generateAIResponse(
     messages
 ) {
 
-    const response = await fetch(
-        GROQ_API_URL,
-        {
-            method: "POST",
+    let response;
 
-            headers: {
-                "Authorization": `Bearer ${apiKey}`,
-                "Content-Type": "application/json"
-            },
+    try {
 
-            body: JSON.stringify({
+        response = await fetch(
+            GROQ_API_URL,
+            {
+                method: "POST",
 
-                // Modèle technique privé.
+                headers: {
+                    "Authorization": `Bearer ${apiKey}`,
+                    "Content-Type": "application/json"
+                },
 
-                model: model.providerModel,
+                body: JSON.stringify({
 
-                messages: [
-                    {
-                        role: "system",
-                        content: SYSTEM_PROMPT
-                    },
-                    ...messages
-                ],
+                    model: model.providerModel,
 
-                temperature: 0.7,
+                    messages: [
+                        {
+                            role: "system",
+                            content: SYSTEM_PROMPT
+                        },
+                        ...messages
+                    ],
 
-                max_completion_tokens: 4096
-            })
-        }
-    );
+                    temperature: 0.7,
+                    max_completion_tokens: 4096
+                })
+            }
+        );
 
-    const data = await response.json();
+    } catch (error) {
+
+        console.error(
+            "[AITHER GROQ NETWORK]",
+            error.message
+        );
+
+        throw createBackendError(
+            "GROQ_NETWORK_ERROR",
+            502,
+            "GROQ_NETWORK_ERROR"
+        );
+    }
+
+    const responseText = await response.text();
+
+    let data = null;
+
+    try {
+        data = JSON.parse(responseText);
+    } catch {
+        data = null;
+    }
 
     if (!response.ok) {
 
-        console.error(
-            "[AITHER GROQ]",
-            data?.error?.message || "Erreur inconnue"
-        );
+        console.error("[AITHER GROQ ERROR]", {
+            status: response.status,
+            message: data?.error?.message || "Erreur inconnue"
+        });
 
-        throw new Error("GROQ_ERROR");
+        throw createBackendError(
+            "GROQ_ERROR",
+            502,
+            "GROQ_ERROR"
+        );
     }
 
-    const reply = data?.choices?.[0]?.message?.content;
+    const reply =
+        data?.choices?.[0]?.message?.content;
 
     if (
         typeof reply !== "string" ||
         !reply.trim()
     ) {
-        throw new Error("EMPTY_AI_RESPONSE");
+        throw createBackendError(
+            "EMPTY_AI_RESPONSE",
+            502,
+            "EMPTY_AI_RESPONSE"
+        );
     }
 
     return reply.trim();
 }
 
 /* =====================================================
-   12. MAIN API HANDLER
+   13. MAIN API HANDLER
 ===================================================== */
 
 export default async function handler(req, res) {
 
     res.setHeader("Cache-Control", "no-store");
-
-    /* ======================================
-       A. HTTP METHOD
-    ====================================== */
 
     if (req.method !== "POST") {
 
@@ -538,29 +613,32 @@ export default async function handler(req, res) {
         });
     }
 
+    let currentStage = "INITIALIZATION";
+
     try {
 
         /* ======================================
-           B. CHECK ENVIRONMENT
+           A. CHECK ENVIRONMENT
         ====================================== */
+
+        currentStage = "ENVIRONMENT";
 
         const apiKey = process.env.GROQ_API_KEY;
 
         if (!apiKey) {
 
-            console.error("GROQ_API_KEY absente.");
-
-            return res.status(500).json({
-                success: false,
-                error: "Le service IA est temporairement indisponible."
-            });
+            throw createBackendError(
+                "GROQ_API_KEY_MISSING"
+            );
         }
 
         getSupabaseConfig();
 
         /* ======================================
-           C. AUTHENTICATE USER
+           B. AUTHENTICATE USER
         ====================================== */
+
+        currentStage = "AUTHENTICATION";
 
         const user = await authenticateUser(req);
 
@@ -573,14 +651,18 @@ export default async function handler(req, res) {
         }
 
         /* ======================================
-           D. VALIDATE REQUEST
+           C. VALIDATE REQUEST
         ====================================== */
+
+        currentStage = "VALIDATION";
 
         const body = req.body || {};
 
-        const requestedModel = body.modelId || "nexora-one";
+        const requestedModel =
+            body.modelId || "nexora-one";
 
-        const selectedModel = AITHER_MODELS[requestedModel];
+        const selectedModel =
+            AITHER_MODELS[requestedModel];
 
         if (
             !selectedModel ||
@@ -593,7 +675,8 @@ export default async function handler(req, res) {
             });
         }
 
-        const validation = validateMessages(body.messages);
+        const validation =
+            validateMessages(body.messages);
 
         if (validation.error) {
 
@@ -603,11 +686,11 @@ export default async function handler(req, res) {
             });
         }
 
-        const incomingMessages = validation.messages;
-
         /* ======================================
-           E. VALIDATE CONVERSATION ID
+           D. VALIDATE CONVERSATION ID
         ====================================== */
+
+        currentStage = "CONVERSATION_VALIDATION";
 
         const conversationId = body.conversationId;
 
@@ -620,10 +703,13 @@ export default async function handler(req, res) {
         }
 
         /* ======================================
-           F. CHECK RATE LIMIT
+           E. CHECK RATE LIMIT
         ====================================== */
 
-        const rateLimit = await checkRateLimit(user.id);
+        currentStage = "RATE_LIMIT";
+
+        const rateLimit =
+            await checkRateLimit(user.id);
 
         if (!rateLimit.allowed) {
 
@@ -634,57 +720,41 @@ export default async function handler(req, res) {
         }
 
         /* ======================================
-           G. SAVE USER MESSAGE
+           F. SAVE USER MESSAGE
         ====================================== */
 
-        const latestUserMessage =
-            incomingMessages[incomingMessages.length - 1].content;
+        currentStage = "SAVE_CONVERSATION";
 
-        const conversationMessages = await saveConversation(
-            conversationId,
-            user.id,
-            requestedModel,
-            latestUserMessage
+        const latestUserMessage =
+            validation.messages[
+                validation.messages.length - 1
+            ].content;
+
+        const conversationMessages =
+            await saveConversation(
+                conversationId,
+                user.id,
+                requestedModel,
+                latestUserMessage
+            );
+
+        /* ======================================
+           G. GENERATE AI RESPONSE
+        ====================================== */
+
+        currentStage = "GROQ_GENERATION";
+
+        const reply = await generateAIResponse(
+            apiKey,
+            selectedModel,
+            conversationMessages
         );
 
         /* ======================================
-           H. GENERATE AI RESPONSE
+           H. SAVE ASSISTANT RESPONSE
         ====================================== */
 
-        let reply;
-
-        try {
-
-            reply = await generateAIResponse(
-                apiKey,
-                selectedModel,
-                conversationMessages
-            );
-
-        } catch (error) {
-
-            console.error(
-                "[AITHER GENERATION]",
-                error
-            );
-
-            if (error.message === "GROQ_ERROR") {
-
-                return res.status(502).json({
-                    success: false,
-                    error: "NEXORA ONE rencontre actuellement un problème. Réessaie."
-                });
-            }
-
-            return res.status(502).json({
-                success: false,
-                error: "NEXORA ONE n'a pas retourné de réponse exploitable."
-            });
-        }
-
-        /* ======================================
-           I. SAVE ASSISTANT RESPONSE
-        ====================================== */
+        currentStage = "SAVE_ASSISTANT_MESSAGE";
 
         await saveAssistantMessage(
             conversationId,
@@ -693,8 +763,10 @@ export default async function handler(req, res) {
         );
 
         /* ======================================
-           J. RETURN RESPONSE
+           I. RETURN RESPONSE
         ====================================== */
+
+        currentStage = "RESPONSE";
 
         return res.status(200).json({
 
@@ -712,10 +784,12 @@ export default async function handler(req, res) {
     } catch (error) {
 
         /* ======================================
-           K. ACCESS CONTROL ERRORS
+           J. ACCESS CONTROL
         ====================================== */
 
-        if (error.message === "CONVERSATION_ACCESS_DENIED") {
+        if (
+            error.code === "CONVERSATION_ACCESS_DENIED"
+        ) {
 
             return res.status(403).json({
                 success: false,
@@ -724,17 +798,31 @@ export default async function handler(req, res) {
         }
 
         /* ======================================
-           L. SERVER ERROR
+           K. DIAGNOSTICS
         ====================================== */
 
-        console.error(
-            "[AITHER BACKEND]",
-            error
-        );
+        console.error("[AITHER BACKEND ERROR]", {
+            stage: currentStage,
+            code: error.code || "UNKNOWN_ERROR",
+            status: error.status || 500,
+            message: error.message || "Unknown error"
+        });
 
-        return res.status(500).json({
+        /* ======================================
+           L. SAFE RESPONSE
+        ====================================== */
+
+        const status =
+            error.status >= 400 && error.status <= 599
+                ? error.status
+                : 500;
+
+        return res.status(status).json({
+
             success: false,
+
             error: "Une erreur interne est survenue. Réessaie plus tard."
+
         });
     }
 }
