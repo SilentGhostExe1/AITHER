@@ -1,0 +1,9 @@
+{
+  "name": "aither",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check api/chat.js && node --check api/models.js"
+  }
+}

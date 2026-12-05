@@ -125,12 +125,22 @@ let toastTimeout = null;
 ===================================================== */
 
 function generateId() {
-    if (window.crypto && crypto.randomUUID) {
+    if (window.crypto && typeof crypto.randomUUID === "function") {
         return crypto.randomUUID();
     }
 
-    return "chat_" + Date.now() + "_" +
-        Math.random().toString(36).slice(2);
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(
+        /[xy]/g,
+        function (character) {
+            const random = Math.random() * 16 | 0;
+
+            const value = character === "x"
+                ? random
+                : (random & 0x3 | 0x8);
+
+            return value.toString(16);
+        }
+    );
 }
 
 
