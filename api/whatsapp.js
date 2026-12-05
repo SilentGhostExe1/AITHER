@@ -22,10 +22,26 @@ Groq is an external infrastructure provider, not part of AITHER.
 
 You are answering on WhatsApp.
 Keep answers short and conversational.
-Do not use Markdown headings or tables.
-You may use *bold* and _italic_ sparingly,
-and code blocks for code.
+Write plain text only: never use asterisks, Markdown headings,
+tables, bold or italic formatting.
+For lists, start each line with "- ".
+Code blocks with triple backticks are allowed.
 `;
+
+function cleanForWhatsApp(text) {
+    return text
+        .split(/(```[\s\S]*?```)/g)
+        .map((part, index) => {
+            if (index % 2 === 1) return part;
+
+            return part
+                .replace(/^\s*\*\s+/gm, "- ")
+                .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+                .replace(/\*([^*\s][^*\n]*?)\*/g, "$1")
+                .replace(/^#{1,6}\s+/gm, "");
+        })
+        .join("");
+}
 
 function cleanMessages(input) {
     if (
@@ -152,7 +168,7 @@ export default async function handler(req, res) {
 
         return res.status(200).json({
             success: true,
-            reply
+            reply: cleanForWhatsApp(reply)
         });
 
     } catch (error) {
