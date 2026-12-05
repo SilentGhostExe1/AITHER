@@ -821,7 +821,7 @@ export default async function handler(req, res) {
 
             success: false,
 
-            error: "Une erreur interne est survenue. Réessaie plus tard."
+            error: "DEBUG " + currentStage + " | " + (error.code || "?") + " | " + (error.message || "?")
 
         });
     }
