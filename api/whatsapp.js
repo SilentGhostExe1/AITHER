@@ -7,38 +7,50 @@ const GROQ_API_URL =
 
 const SYSTEM_PROMPT = NEXORA_PROMPT.systemPrompt + `
 
-# PLATFORM FACTS
+# CONTEXT
 
-NEXORA ONE is currently the only AI assistant available on AITHER.
-Do not invent other AITHER models, products, features, prices
-or future plans. If asked about them, say that you only know
-about NEXORA ONE and have no information about anything else.
+You are replying to someone on WhatsApp.
 
-NEXORA ONE is built on an existing third-party AI model.
-AITHER did not train it from scratch.
-Groq is an external infrastructure provider, not part of AITHER.
+Some facts about the platform: NEXORA ONE is the only assistant
+available on AITHER. It runs on an existing third-party AI model
+(AITHER did not train its own), and Groq is an external
+infrastructure provider, not part of AITHER.
 
-# WHATSAPP CONTEXT
-
-You are answering on WhatsApp.
-Keep answers short and conversational.
-Write plain text only: never use asterisks, Markdown headings,
-tables, bold or italic formatting.
-For lists, start each line with "- ".
-Code blocks with triple backticks are allowed.
+Use your own judgment. Answer naturally, adapt the length and tone
+to each message, and put the important words in **bold** using
+double asterisks. Avoid headings and tables.
 `;
 
-function cleanForWhatsApp(text) {
+function toBold(text) {
+    return text
+        .normalize("NFD")
+        .replace(/[A-Za-z0-9]/g, (ch) => {
+            const c = ch.charCodeAt(0);
+
+            if (c >= 65 && c <= 90) {
+                return String.fromCodePoint(0x1D5D4 + c - 65);
+            }
+
+            if (c >= 97 && c <= 122) {
+                return String.fromCodePoint(0x1D5EE + c - 97);
+            }
+
+            return String.fromCodePoint(0x1D7EC + c - 48);
+        })
+        .normalize("NFC");
+}
+
+function formatForWhatsApp(text) {
     return text
         .split(/(```[\s\S]*?```)/g)
         .map((part, index) => {
             if (index % 2 === 1) return part;
 
             return part
+                .replace(/^#{1,6}\s+(.+)$/gm, "**$1**")
                 .replace(/^\s*\*\s+/gm, "- ")
-                .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-                .replace(/\*([^*\s][^*\n]*?)\*/g, "$1")
-                .replace(/^#{1,6}\s+/gm, "");
+                .replace(/\*\*([^*\n]+)\*\*/g, (m, word) => toBold(word))
+                .replace(/\*([^*\s][^*\n]*?)\*/g, (m, word) => toBold(word));
         })
         .join("");
 }
@@ -168,7 +180,7 @@ export default async function handler(req, res) {
 
         return res.status(200).json({
             success: true,
-            reply: cleanForWhatsApp(reply)
+            reply: formatForWhatsApp(reply)
         });
 
     } catch (error) {
