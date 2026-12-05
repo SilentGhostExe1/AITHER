@@ -1,62 +1,33 @@
-"use strict";
-
-const CACHE = "aither-v1";
-
-const PRECACHE = [
-    "/",
-    "/manifest.json",
-    "/icons/icon-192.png",
-    "/icons/icon-512.png"
-];
-
-self.addEventListener("install", (event) => {
-    event.waitUntil(
-        caches.open(CACHE)
-            .then((cache) =>
-                Promise.allSettled(PRECACHE.map((url) => cache.add(url)))
-            )
-            .then(() => self.skipWaiting())
-    );
-});
-
-self.addEventListener("activate", (event) => {
-    event.waitUntil(
-        caches.keys()
-            .then((keys) =>
-                Promise.all(
-                    keys
-                        .filter((key) => key !== CACHE)
-                        .map((key) => caches.delete(key))
-                )
-            )
-            .then(() => self.clients.claim())
-    );
-});
-
-self.addEventListener("fetch", (event) => {
-    const request = event.request;
-    const url = new URL(request.url);
-
-    // On ne touche jamais aux appels API, à Supabase ni aux requêtes POST.
-    if (
-        request.method !== "GET" ||
-        url.origin !== self.location.origin ||
-        url.pathname.startsWith("/api/")
-    ) {
-        return;
+{
+  "name": "AITHER — NEXORA ONE",
+  "short_name": "AITHER",
+  "description": "AITHER, la plateforme de l'assistant NEXORA ONE.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090a0d",
+  "theme_color": "#090a0d",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-
-    event.respondWith(
-        fetch(request)
-            .then((response) => {
-                if (response.ok) {
-                    const copy = response.clone();
-                    caches.open(CACHE).then((cache) => cache.put(request, copy));
-                }
-                return response;
-            })
-            .catch(() =>
-                caches.match(request).then((hit) => hit || caches.match("/"))
-            )
-    );
-});
+  ]
+}
