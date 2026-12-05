@@ -23,6 +23,69 @@ Don't volunteer technical details about the model or the
 infrastructure behind you. Share them only if the user asks,
 and always honestly.
 `;
+
+// ===== ===== ===== AITHER STATS - DEBUT ===== ===== =====
+// Vercel garde ça en mémoire tant qu'il est chaud.
+// Railway garde la version permanente.
+let STATS = {
+  whatsappToday: 0,
+  appToday: 0,
+  totalMessages: 0,
+  suspects: 0,
+  lastSuspect: null,
+  lastSuspectText: null,
+  days: {}, // { "2026-12-05": { wa: 5, app: 2 } }
+  lastUpdate: null
+};
+
+const MOTS_SUSPECTS = [
+  'hack', 'pirater', 'pirate', 'arnaque', 'escroquer', 'escroquerie',
+  'mot de passe', 'carte bancaire', 'code secret', 'spam',
+  'voler', 'crack', 'phishing', 'hameçonnage', 'drogue',
+  'bombe', 'tuer', 'arme', 'porno', 'sexe'
+];
+
+function getTodayKey() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function checkSuspect(text) {
+  if (!text) return false;
+  const low = text.toLowerCase();
+  return MOTS_SUSPECTS.some(mot => low.includes(mot));
+}
+
+function addToStats(source, text, isSuspect) {
+  const today = getTodayKey();
+  if (!STATS.days[today]) STATS.days[today] = { wa: 0, app: 0, total: 0 };
+
+  if (source === 'whatsapp') {
+    STATS.whatsappToday++;
+    STATS.days[today].wa++;
+  } else {
+    STATS.appToday++;
+    STATS.days[today].app++;
+  }
+  STATS.days[today].total++;
+  STATS.totalMessages++;
+  STATS.lastUpdate = new Date().toISOString();
+
+  if (isSuspect) {
+    STATS.suspects++;
+    STATS.lastSuspect = new Date().toISOString();
+    STATS.lastSuspectText = text ? text.slice(0, 100) : null;
+  }
+
+  // Reset compteur du jour si on a changé de jour
+  // On garde whatsappToday = celui d'aujourd'hui
+  let todayTotal = STATS.days[today].wa + STATS.days[today].app;
+  // On recalcule whatsappToday pour être sûr
+  STATS.whatsappToday = STATS.days[today].wa;
+  STATS.appToday = STATS.days[today].app;
+  return STATS;
+}
+// ===== ===== ===== AITHER STATS - FIN ===== ===== =====
+
 function toBold(text) {
     return text
         .normalize("NFD")
@@ -98,6 +161,24 @@ export default async function handler(req, res) {
 
     res.setHeader("Cache-Control", "no-store");
 
+    // ===== STATS : Si on ouvre ?stats=1 en GET, on renvoie les chiffres =====
+    if (req.method === "GET" && req.query?.stats === "1") {
+        const total = STATS.whatsappToday + STATS.appToday;
+        return res.status(200).json({
+            success: true,
+            whatsappToday: STATS.whatsappToday,
+            appToday: STATS.appToday,
+            total: total,
+            pctWa: total ? Math.round(STATS.whatsappToday / total * 100) : 0,
+            pctApp: total ? Math.round(STATS.appToday / total * 100) : 0,
+            suspects: STATS.suspects,
+            lastSuspect: STATS.lastSuspect,
+            lastSuspectText: STATS.lastSuspectText,
+            days: STATS.days,
+            lastUpdate: STATS.lastUpdate
+        });
+    }
+
     if (req.method !== "POST") {
         res.setHeader("Allow", "POST");
 
@@ -134,6 +215,11 @@ export default async function handler(req, res) {
             error: "Messages invalides."
         });
     }
+
+    // ===== STATS : On analyse le dernier message de l'utilisateur =====
+    const lastUserText = messages[messages.length - 1].content;
+    const isSuspect = checkSuspect(lastUserText);
+    addToStats('whatsapp', lastUserText, isSuspect);
 
     try {
         const response = await fetch(GROQ_API_URL, {
@@ -182,7 +268,15 @@ export default async function handler(req, res) {
 
         return res.status(200).json({
             success: true,
-            reply: formatForWhatsApp(reply)
+            reply: formatForWhatsApp(reply),
+            // ===== Pour Railway + Page Stats =====
+            suspect: isSuspect,
+            stats: {
+                whatsappToday: STATS.whatsappToday,
+                appToday: STATS.appToday,
+                suspects: STATS.suspects,
+                lastSuspect: STATS.lastSuspect
+            }
         });
 
     } catch (error) {
