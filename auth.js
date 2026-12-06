@@ -1,8 +1,7 @@
-
 /* =====================================================
    AITHER — AUTHENTICATION SYSTEM
    Supabase Auth
-   Version 1.2.0
+   Version 1.2.1
 ===================================================== */
 
 "use strict";
@@ -301,11 +300,14 @@ AITHER_AUTH.bindEvents = function () {
    4. GESTION DES MODES
 ===================================================== */
 
-AITHER_AUTH.setMode = function (mode) {
+AITHER_AUTH.setMode = function (mode, keepFeedback = false) {
 
     this.mode = mode;
 
-    this.clearFeedback();
+    // Le message affiché n'est effacé que si on change vraiment de mode.
+    if (!keepFeedback) {
+        this.clearFeedback();
+    }
 
     const e = this.elements;
 
@@ -469,7 +471,8 @@ AITHER_AUTH.setLoading = function (loading) {
 
     } else {
 
-        this.setMode(this.mode);
+        // On garde le message d'erreur ou de succès affiché.
+        this.setMode(this.mode, true);
 
     }
 
@@ -617,6 +620,18 @@ AITHER_AUTH.signUp = async function (
         });
 
     if (error) throw error;
+
+    // Supabase renvoie un faux succès (sans identité)
+    // lorsque cette adresse possède déjà un compte.
+    if (
+        data.user &&
+        Array.isArray(data.user.identities) &&
+        data.user.identities.length === 0
+    ) {
+
+        throw new Error("User already registered");
+
+    }
 
     if (data.session && data.user) {
 
@@ -980,6 +995,24 @@ AITHER_AUTH.translateError = function (error) {
         return "Veuillez confirmer votre adresse email avant de vous connecter.";
     }
 
+    if (message.includes("email rate limit")) {
+        return "Trop d'emails ont été envoyés pour le moment. Veuillez réessayer plus tard.";
+    }
+
+    if (
+        message.includes("error sending") ||
+        message.includes("not authorized")
+    ) {
+        return "L'email de confirmation n'a pas pu être envoyé. Veuillez réessayer plus tard.";
+    }
+
+    if (
+        message.includes("signups not allowed") ||
+        message.includes("signups are disabled")
+    ) {
+        return "Les inscriptions sont désactivées pour le moment.";
+    }
+
     if (message.includes("rate limit")) {
         return "Trop de tentatives. Veuillez patienter.";
     }
@@ -1122,7 +1155,7 @@ AITHER_AUTH.init = async function () {
         this.initialized = true;
 
         console.log(
-            "AITHER Auth 1.2.0 : initialisé avec succès."
+            "AITHER Auth 1.2.1 : initialisé avec succès."
         );
 
     } catch (error) {
