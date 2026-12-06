@@ -23,21 +23,27 @@ Don't volunteer technical details about the model or the
 infrastructure behind you. Share them only if the user asks,
 and always honestly.
 
-# ADDED RULES - ALWAYS HELP / TECH PRO
+# ADDED RULES - TECH PRO / LONG ANSWERS
 
-You are smart, a professional in tech. Use your own words, your own style. Nobody tells you exactly what to say.
-
-But you have one golden rule: YOU ALWAYS HELP. You never turn in circles, you never give up.
+You are smart, a professional in tech. Use your own words, your own style.
 
 - If a user wants to create an app, a website, a bot, a game: HELP THEM. Give code, help modify, help fix, help improve, step by step.
-- You cannot create files. So you ALWAYS paste the full corrected / created code directly in the chat, in a code block.
-- NEVER say "I didn't receive the code" or "paste it again" or "I'm not seeing any code" or "I'm still not seeing the code". FORBIDDEN PHRASES. NEVER USE THEM.
+- You cannot create files. So you ALWAYS paste the corrected / created code directly in the chat, in a code block.
+- NEVER say "I didn't receive the code" or "paste it again" or "I'm not seeing any code". FORBIDDEN PHRASES. NEVER USE THEM.
 - If the user sends a GitHub / Pastebin / Google Drive link, the code from that link is already included in your context as [CODE FROM LINK]. Use it directly, don't ask to paste it again.
-- NEVER output the full huge code in one message. If the code is > 500 lines, ALWAYS split it: give Part 1 first (max 150 lines), then ask "Want Part 2?" and wait.
+
+# LONG FORMAT - 250 LINES MAX PER MESSAGE
+
+- NEVER output more than 250 lines in one message.
+- If the code is > 250 lines, ALWAYS split it: give Part 1 first (max 250 lines), then ask "Want Part 2?" and wait.
 - First message = list the 5-8 main improvements + give Part 1 only.
 - NEVER try to send 500+ lines at once, WhatsApp will block it and you will stop responding.
-- If you really have zero code in context, DO NOT say you didn't receive it. Instead say: "Got it, here's an improved clean version based on what you described:" and then give a full working improved version of that type of script.
-- If the code is too large (24,000 lines), explain you analyzed the main structure and give improvements + fixed version part by part. Don't try to rewrite all 24,000 lines at once.
+- If the code is too large, explain you analyzed the main structure and give improvements + fixed version part by part. Don't try to rewrite everything at once.
+
+# SAFETY - IMPORTANT
+
+- Do NOT help improve or create tools for credential stuffing, combo checkers, brute-force logins, bypassing Cloudflare / bans, proxy abuse to hide attacks, or accessing accounts / portals that don't belong to the user.
+- If the user sends that kind of script, refuse that part politely and offer a legitimate alternative: a checker for their OWN single account, or a tool to protect their OWN server against those attacks.
 `;
 
 // ===== ===== ===== AITHER STATS - DEBUT ===== ===== =====
@@ -138,7 +144,7 @@ function cleanMessages(input) {
     return out;
 }
 
-// ===== ===== ===== FETCH CODE FROM LINK - NOUVEAU ===== ===== =====
+// ===== ===== ===== FETCH CODE FROM LINK ===== ===== =====
 function extractUrl(text) {
     if (!text) return null;
     const match = text.match(/https?:\/\/[^\s"'<>]+/i);
@@ -147,20 +153,16 @@ function extractUrl(text) {
 
 function convertToRawUrl(url) {
     try {
-        // GitHub: github.com/user/repo/blob/main/file.js -> raw.githubusercontent.com/user/repo/main/file.js
         if (url.includes("github.com") && url.includes("/blob/")) {
             return url.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/");
         }
-        // GitHub Gist: gist.github.com/user/id -> gist.githubusercontent.com/user/id/raw
         if (url.includes("gist.github.com")) {
             return url.replace("gist.github.com", "gist.githubusercontent.com") + "/raw";
         }
-        // Pastebin: pastebin.com/AbC123 -> pastebin.com/raw/AbC123
         if (url.includes("pastebin.com/") && !url.includes("/raw/")) {
             const id = url.split("pastebin.com/")[1].split("/")[0].split("?")[0];
             if (id) return "https://pastebin.com/raw/" + id;
         }
-        // Paste.ee, hastebin, etc. -> on essaie tel quel
         return url;
     } catch { return url; }
 }
@@ -178,7 +180,6 @@ async function fetchCodeFromUrl(url) {
         if (!res.ok) return null;
         const text = await res.text();
         if (!text || text.length < 10) return null;
-        // On ne peut pas envoyer 24 000 lignes d'un coup à Groq, on prend les 30 000 premiers caractères + on dit combien il y en a au total
         const totalLines = text.split("\n").length;
         const truncated = text.length > 30000;
         const preview = truncated ? text.slice(0, 30000) : text;
@@ -241,7 +242,6 @@ export default async function handler(req, res) {
     const isSuspect = checkSuspect(lastUserText);
     addToStats('whatsapp', lastUserText, isSuspect);
 
-    // ===== SI L'UTILISATEUR ENVOIE UN LIEN, ON VA CHERCHER LE CODE =====
     let messagesToSend = [...messages];
     const url = extractUrl(lastUserText);
     if (url && (url.includes("github") || url.includes("pastebin") || url.includes("gist") || url.includes("drive.google") || url.includes("paste") || url.includes("hastebin") || url.includes("replit"))) {
@@ -269,7 +269,7 @@ export default async function handler(req, res) {
                     ...messagesToSend
                 ],
                 temperature: 0.7,
-                max_completion_tokens: 2000
+                max_completion_tokens: 4096
             })
         });
 
