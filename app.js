@@ -1,8 +1,7 @@
-
 /* =====================================================
    AITHER — NEXORA ONE
    Application Engine
-   Version 1.3.0
+   Version 1.3.1
    Supabase Authentication Integration
    Settings & Subscription Integration
 ===================================================== */
@@ -31,6 +30,11 @@ const AITHER = window.AITHER = Object.assign(
         },
 
         maxMessages: 100,
+
+        // Retour automatique à l'accueil si l'app est restée
+        // en arrière-plan plus longtemps que cette durée.
+        homeAfterBackgroundMs: 10 * 60 * 1000,
+
         isLoading: false,
         webSearchEnabled: false,
         attachments: [],
@@ -118,6 +122,7 @@ let conversations = [];
 let activeConversation = null;
 let recognition = null;
 let toastTimeout = null;
+let hiddenAt = null;
 
 
 /* =====================================================
@@ -242,55 +247,15 @@ function initializeProfile() {
 ===================================================== */
 
 function configureUserStorage(userId) {
-    const oldConversationsKey = "aither_conversations_v1";
-    const oldActiveKey = "aither_active_conversation_v1";
 
-    const userConversationsKey =
+    // Chaque compte possède son propre historique sur cet appareil.
+    // L'ancien historique commun (sans compte) n'est plus recopié.
+
+    AITHER.storage.conversations =
         "aither_conversations_v1_" + userId;
 
-    const userActiveKey =
+    AITHER.storage.activeConversation =
         "aither_active_conversation_v1_" + userId;
-
-    // Migration de l'ancien historique local.
-    // L'ancien historique n'est pas supprimé.
-
-    try {
-        const existingHistory =
-            localStorage.getItem(userConversationsKey);
-
-        if (existingHistory === null) {
-            const oldHistory =
-                localStorage.getItem(oldConversationsKey);
-
-            if (oldHistory !== null) {
-                localStorage.setItem(
-                    userConversationsKey,
-                    oldHistory
-                );
-            }
-        }
-
-        const existingActive =
-            localStorage.getItem(userActiveKey);
-
-        if (existingActive === null) {
-            const oldActive =
-                localStorage.getItem(oldActiveKey);
-
-            if (oldActive !== null) {
-                localStorage.setItem(
-                    userActiveKey,
-                    oldActive
-                );
-            }
-        }
-
-    } catch (error) {
-        console.error("History migration error:", error);
-    }
-
-    AITHER.storage.conversations = userConversationsKey;
-    AITHER.storage.activeConversation = userActiveKey;
 }
 
 
@@ -492,7 +457,7 @@ function renderHistory() {
    12. WELCOME SCREEN
 ===================================================== */
 
-function showWelcomeScreen() {
+function showWelcomeScreen(focusInput = true) {
     activeConversation = null;
 
     AITHER.activeConversationId = null;
@@ -517,7 +482,9 @@ function showWelcomeScreen() {
 
     renderHistory();
 
-    DOM.promptInput.focus();
+    if (focusInput) {
+        DOM.promptInput.focus();
+    }
 }
 
 
@@ -1320,20 +1287,34 @@ function initializeHistorySearch() {
 
 
 /* =====================================================
-   31. RESTORE LAST CONVERSATION
+   31. RETURN TO WELCOME SCREEN
 ===================================================== */
 
-function restoreLastConversation() {
-    const savedId = localStorage.getItem(
-        AITHER.storage.activeConversation
-    );
+// L'application s'ouvre toujours sur l'accueil.
+// Si elle reste en arrière-plan plus de 10 minutes (Chrome la garde
+// parfois en mémoire sans la recharger), on revient aussi à l'accueil.
 
-    if (savedId && getConversationById(savedId)) {
-        openConversation(savedId);
+function initializeBackgroundReturn() {
+    document.addEventListener("visibilitychange", () => {
 
-    } else {
-        showWelcomeScreen();
-    }
+        if (document.visibilityState === "hidden") {
+            hiddenAt = Date.now();
+            return;
+        }
+
+        const away = hiddenAt ? Date.now() - hiddenAt : 0;
+
+        hiddenAt = null;
+
+        if (
+            away > AITHER.homeAfterBackgroundMs &&
+            appInitializedForUserId &&
+            !AITHER.isLoading &&
+            !DOM.promptInput.value.trim()
+        ) {
+            showWelcomeScreen(false);
+        }
+    });
 }
 
 
@@ -1381,6 +1362,7 @@ function initializeInterfaceListeners() {
     initializeWebSearch();
     initializeVoiceInput();
     initializeKeyboardShortcuts();
+    initializeBackgroundReturn();
 
     interfaceListenersInitialized = true;
 }
@@ -1457,7 +1439,8 @@ async function startAppForSession(session) {
 
         initializeInterfaceListeners();
 
-        restoreLastConversation();
+        // L'application s'ouvre toujours sur l'accueil.
+        showWelcomeScreen(false);
 
         appInitializedForUserId = user.id;
 
