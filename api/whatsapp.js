@@ -144,7 +144,7 @@ function cleanMessages(input) {
     return out;
 }
 
-// ===== ===== ===== FETCH CODE FROM LINK ===== ===== =====
+// ===== ===== ===== FETCH CODE FROM LINK - CORRIGÉ POUR index.html ===== ===== =====
 function extractUrl(text) {
     if (!text) return null;
     const match = text.match(/https?:\/\/[^\s"'<>]+/i);
@@ -153,16 +153,40 @@ function extractUrl(text) {
 
 function convertToRawUrl(url) {
     try {
+        // 1. GitHub avec /blob/ : github.com/user/repo/blob/main/index.html
         if (url.includes("github.com") && url.includes("/blob/")) {
             return url.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/");
         }
+        // 2. GitHub SANS /blob/ : github.com/user/repo/index.html ou /tree/main/index.html
+        if (url.includes("github.com") && !url.includes("/blob/")) {
+            let clean = url.replace("github.com", "raw.githubusercontent.com");
+            clean = clean.replace("/tree/", "/");
+            // Si pas de branche main/master, on ajoute /main/
+            if (!clean.includes("/main/") && !clean.includes("/master/")) {
+                const parts = clean.split("/");
+                // https:,,raw.githubusercontent.com,user,repo,index.html
+                if (parts.length >= 6) {
+                    parts.splice(5, 0, "main");
+                    clean = parts.join("/");
+                }
+            }
+            return clean;
+        }
+        // 3. Gist
         if (url.includes("gist.github.com")) {
             return url.replace("gist.github.com", "gist.githubusercontent.com") + "/raw";
         }
+        // 4. Pastebin
         if (url.includes("pastebin.com/") && !url.includes("/raw/")) {
             const id = url.split("pastebin.com/")[1].split("/")[0].split("?")[0];
             if (id) return "https://pastebin.com/raw/" + id;
         }
+        // 5. Google Drive : drive.google.com/file/d/ID/view -> uc?export=download&id=ID
+        if (url.includes("drive.google.com") && url.includes("/d/")) {
+            const id = url.split("/d/")[1].split("/")[0];
+            if (id) return "https://drive.google.com/uc?export=download&id=" + id;
+        }
+        // 6. Sinon on laisse tel quel (raw.githubusercontent, pastebin raw, etc.)
         return url;
     } catch { return url; }
 }
@@ -170,16 +194,25 @@ function convertToRawUrl(url) {
 async function fetchCodeFromUrl(url) {
     try {
         const rawUrl = convertToRawUrl(url);
+        console.log("[FETCH LINK] Original:", url, "-> Raw:", rawUrl);
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
+        const timeout = setTimeout(() => controller.abort(), 15000);
         const res = await fetch(rawUrl, {
             signal: controller.signal,
             headers: { "User-Agent": "NEXORA-ONE / AITHER" }
         });
         clearTimeout(timeout);
-        if (!res.ok) return null;
+        if (!res.ok) {
+            console.log("[FETCH LINK] HTTP", res.status, "for", rawUrl);
+            return null;
+        }
         const text = await res.text();
         if (!text || text.length < 10) return null;
+        // Si on a récupéré une page HTML de GitHub au lieu du code, on le détecte
+        if (text.includes("<html") && text.includes("github.com") && url.includes("github.com")) {
+            console.log("[FETCH LINK] Got GitHub HTML page instead of raw code");
+            return null;
+        }
         const totalLines = text.split("\n").length;
         const truncated = text.length > 30000;
         const preview = truncated ? text.slice(0, 30000) : text;
@@ -242,15 +275,22 @@ export default async function handler(req, res) {
     const isSuspect = checkSuspect(lastUserText);
     addToStats('whatsapp', lastUserText, isSuspect);
 
+    // ===== SI L'UTILISATEUR ENVOIE UN LIEN, ON VA CHERCHER LE CODE =====
     let messagesToSend = [...messages];
     const url = extractUrl(lastUserText);
-    if (url && (url.includes("github") || url.includes("pastebin") || url.includes("gist") || url.includes("drive.google") || url.includes("paste") || url.includes("hastebin") || url.includes("replit"))) {
+    if (url && (url.includes("github") || url.includes("pastebin") || url.includes("gist") || url.includes("drive.google") || url.includes("paste") || url.includes("hastebin") || url.includes("replit") || url.includes("raw.githubusercontent"))) {
         const fetched = await fetchCodeFromUrl(url);
         if (fetched) {
             const codeContext = "\\n\\n[CODE FROM LINK: " + url + "]\\nTotal: " + fetched.totalLines + " lines, " + fetched.totalChars + " chars." + (fetched.truncated ? " Showing first 30,000 chars, rest truncated for WhatsApp limit. Analyze structure and give improvements part by part." : "") + "\\n\\n```\\n" + fetched.preview + "\\n```";
             messagesToSend[messagesToSend.length - 1] = {
                 role: "user",
                 content: lastUserText + codeContext
+            };
+        } else {
+            // Si le fetch a échoué, on le dit au modèle pour qu'il demande le BON lien, pas qu'il invente
+            messagesToSend[messagesToSend.length - 1] = {
+                role: "user",
+                content: lastUserText + "\\n\\n[SYSTEM: Le fetch du lien a échoué. Le lien n'était pas un lien RAW. Demande à l'utilisateur de renvoyer le lien RAW : raw.githubusercontent.com/... ou pastebin.com/raw/... Ne dis pas que tu n'as pas le contenu, dis que le lien n'était pas RAW.]"
             };
         }
     }
