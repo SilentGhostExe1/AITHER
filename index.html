@@ -69,7 +69,6 @@
 
         </div>
 
-
         <!-- Nouvelle conversation -->
 
         <div class="sidebar-actions">
@@ -89,7 +88,6 @@
 
             </button>
 
-
             <button class="sidebar-action" id="searchHistoryButton">
 
                 <svg viewBox="0 0 24 24" fill="none">
@@ -107,7 +105,6 @@
             </button>
 
         </div>
-
 
         <!-- Historique -->
 
@@ -138,7 +135,6 @@
 
         </div>
 
-
         <!-- Bas du menu -->
 
         <div class="sidebar-bottom">
@@ -155,7 +151,6 @@
                 <span>Découvrir les offres</span>
 
             </button>
-
 
             <button class="profile-button" id="profileButton">
 
@@ -186,7 +181,6 @@
         </div>
 
     </aside>
-
 
     <!-- ================================= -->
     <!-- ZONE PRINCIPALE -->
@@ -219,7 +213,6 @@
 
             </div>
 
-
             <div class="topbar-center">
 
                 <button class="model-selector" id="modelSelector">
@@ -240,7 +233,6 @@
 
             </div>
 
-
             <div class="topbar-right">
 
                 <button class="icon-button"
@@ -259,7 +251,6 @@
             </div>
 
         </header>
-
 
         <!-- ================================= -->
         <!-- ÉCRAN D'ACCUEIL -->
@@ -282,7 +273,6 @@
 
                 </div>
 
-
                 <div class="welcome-heading">
 
                     <span class="welcome-eyebrow">
@@ -303,7 +293,6 @@
                     </p>
 
                 </div>
-
 
                 <!-- Suggestions -->
 
@@ -328,7 +317,6 @@
 
                     </button>
 
-
                     <button class="suggestion-card"
                             data-prompt="Aide-moi à développer une idée de projet innovante.">
 
@@ -347,7 +335,6 @@
                         </span>
 
                     </button>
-
 
                     <button class="suggestion-card"
                             data-prompt="Aide-moi à rechercher et analyser un sujet en profondeur.">
@@ -370,7 +357,6 @@
                         </span>
 
                     </button>
-
 
                     <button class="suggestion-card"
                             data-prompt="Aide-moi à écrire ou améliorer un texte professionnel.">
@@ -396,7 +382,6 @@
             </div>
 
         </section>
-
 
         <!-- ================================= -->
         <!-- CONVERSATION -->
@@ -437,7 +422,6 @@
 
         </section>
 
-
         <!-- ================================= -->
         <!-- ZONE DE SAISIE -->
         <!-- ================================= -->
@@ -446,14 +430,12 @@
 
             <div class="composer-wrapper" id="composerWrapper">
 
-
                 <!-- Fichiers joints -->
 
                 <div class="attachment-preview hidden"
                      id="attachmentPreview">
 
                 </div>
-
 
                 <div class="composer-input-row">
 
@@ -468,9 +450,7 @@
 
                 </div>
 
-
                 <div class="composer-toolbar">
-
 
                     <div class="composer-tools">
 
@@ -494,7 +474,6 @@
                             multiple
                         >
 
-
                         <button class="composer-tool optional-tool"
                                 id="webSearchButton"
                                 aria-label="Recherche web"
@@ -515,7 +494,6 @@
 
                     </div>
 
-
                     <div class="composer-actions">
 
                         <button class="composer-tool microphone-button"
@@ -534,7 +512,6 @@
                             </svg>
 
                         </button>
-
 
                         <button class="send-button"
                                 id="sendButton"
@@ -557,7 +534,6 @@
 
             </div>
 
-
             <div class="composer-disclaimer">
                 NEXORA ONE peut commettre des erreurs.
                 Vérifiez les informations importantes.
@@ -569,7 +545,6 @@
 
 </div>
 
-
 <!-- ================================= -->
 <!-- ARRIÈRE-PLAN DU MENU MOBILE -->
 <!-- ================================= -->
@@ -577,7 +552,6 @@
 <div class="sidebar-overlay"
      id="sidebarOverlay">
 </div>
-
 
 <!-- ================================= -->
 <!-- MENU PROFIL -->
@@ -623,7 +597,6 @@
     </button>
 
 </div>
-
 
 <!-- ================================= -->
 <!-- RECHERCHE HISTORIQUE -->
@@ -680,7 +653,6 @@
 
 </div>
 
-
 <!-- ================================= -->
 <!-- NOTIFICATIONS -->
 <!-- ================================= -->
@@ -692,7 +664,6 @@
     </div>
 
 </div>
-
 
 <!-- ================================= -->
 <!-- SCRIPTS -->
@@ -714,6 +685,33 @@ if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("/sw.js").catch(console.error);
     });
 }
+</script>
+
+<!-- TAUX RÉELS AITHER -> RAILWAY -->
+<script>
+const RAILWAY_URL = "https://aither-bot-production.up.railway.app";
+function sendRealAppRate(text) {
+  fetch(RAILWAY_URL + "/api/app-message", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source: "app", text: (text || "").slice(0, 500) })
+  }).catch(()=>{});
+}
+document.getElementById("sendButton")?.addEventListener("click", () => {
+  const input = document.getElementById("promptInput");
+  if (input && input.value.trim()) sendRealAppRate(input.value);
+});
+document.getElementById("promptInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    const input = document.getElementById("promptInput");
+    if (input && input.value.trim()) sendRealAppRate(input.value);
+  }
+});
+document.querySelectorAll(".suggestion-card").forEach(btn => {
+  btn.addEventListener("click", () => {
+    sendRealAppRate(btn.getAttribute("data-prompt") || "suggestion");
+  });
+});
 </script>
 
 </body>
