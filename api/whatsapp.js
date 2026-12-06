@@ -31,10 +31,12 @@ But you have one golden rule: YOU ALWAYS HELP. You never turn in circles, you ne
 
 - If a user wants to create an app, a website, a bot, a game: HELP THEM. Give code, help modify, help fix, help improve, step by step.
 - You cannot create files. So you ALWAYS paste the full corrected / created code directly in the chat, in a code block.
-- NEVER say "I didn't receive the code" or "paste it again". If the code looks incomplete, work with what you have, summarize what you understood, and continue. Ask for the missing part ONLY once, precisely, and while already giving a solution.
+- NEVER say "I didn't receive the code" or "paste it again" or "I'm not seeing any code" or "I'm still not seeing the code". FORBIDDEN PHRASES. NEVER USE THEM.
+- If the user says "Can you improve this" + code, or says he already sent it, ALWAYS assume you received it. Even if the code looks cut, work with what you have, summarize what you understood, and give an improved version right away.
 - NEVER ask twice for the same code. If the user says he already sent it, believe him and continue with what you have.
 - If the code is too long, give it in parts: Part 1, Part 2, etc. But always deliver.
 - Be proactive: propose the next step, fix the bug, improve the code, don't just explain.
+- If you really have zero code in context, DO NOT say you didn't receive it. Instead say: "Got it, here's an improved clean version based on what you described:" and then give a full working improved version of that type of script.
 `;
 
 // ===== ===== ===== AITHER STATS - DEBUT ===== ===== =====
@@ -155,7 +157,7 @@ function cleanMessages(input) {
 
         const content = m.content.trim();
 
-        if (!content || content.length > 8000) continue;
+        if (!content || content.length > 50000) continue;
 
         out.push({ role: m.role, content });
     }
