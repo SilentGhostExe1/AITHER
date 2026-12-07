@@ -1,8 +1,8 @@
 "use strict";
 
 // ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
-// Fallbacks texte + Nano Banana + Pollinations + Audio / PDF / Image / Vidéo
-// COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64
+// Fallbacks texte + Pollinations + Audio / PDF / Image / Vidéo
+// COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64 + mediaType + messages
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -103,6 +103,7 @@ function cleanMessages(input){
 
 // ===== OMNI COMPLET : FALLBACKS + MULTIMODAL + POLLINATIONS =====
 const GEMINI_TEXT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+const GEMINI_AUDIO_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
 const GEMINI_IMAGE_MODELS = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview", "gemini-2.0-flash-preview-image-generation"];
 
 function detectImageIntent(text){
@@ -132,10 +133,12 @@ async function fetchMediaForGemini(mediaUrl){
   }catch{ return null; }
 }
 
-async function callGeminiWithFallback(contents, isImageGen = false){
+async function callGeminiWithFallback(contents, isImageGen = false, isAudio = false){
   const apiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_2 || process.env.GOOGLE_API_KEY;
   if(!apiKey) throw new Error("GEMINI_API_KEY manquant dans Vercel");
-  const models = isImageGen ? GEMINI_IMAGE_MODELS : GEMINI_TEXT_MODELS;
+  let models = GEMINI_TEXT_MODELS;
+  if(isImageGen) models = GEMINI_IMAGE_MODELS;
+  if(isAudio) models = GEMINI_AUDIO_MODELS;
   let lastError = null;
   for(const model of models){
     try{
@@ -167,26 +170,74 @@ async function callGeminiWithFallback(contents, isImageGen = false){
 
 async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
-
-  // 1. IMAGE DEMANDÉE -> Pollinations en priorité pour WhatsApp (URL publique, Baileys l'envoie direct)
-  // Nano Banana en secours si tu veux la qualité, mais Pollinations est plus fiable sur WhatsApp
-  const intent = detectImageIntent(lastText);
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
-  if(intent.isImage && !hasMedia){
-    // Essaie Nano Banana d'abord (qualité), sinon Pollinations
-    try{
-      const contents = [{ role:"user", parts:[{ text: `Génère cette image: ${lastText}. Type: ${intent.type}` }] }];
-      const result = await callGeminiWithFallback(contents, true);
-      if(result.imageData) return { reply: `Voilà ${intent.type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`, imageUrl: result.imageData, model: "NEXORA OMNI V1 + Nano Banana" };
-      if(result.reply) return { reply: result.reply, imageUrl: null, model: "NEXORA OMNI V1 + Nano Banana" };
-    }catch(e){ console.log("[OMNI] Nano Banana échoué, fallback Pollinations:", e.message); }
-    return { reply: `Ok, je génère ton ${intent.type.toLowerCase()}... 🎨`, imageUrl: buildPollinationsUrl(lastText, intent.type), model: "NEXORA OMNI V1 + Pollinations" };
+
+  // ===== VOCAL : TRANSCRIRE D'ABORD, PUIS VÉRIFIER SI C'EST UNE IMAGE =====
+  // C'est le fix pour "vocal logo ne marche pas, texte logo marche"
+  // Railway envoie "Transcris ce vocal..." comme texte, donc detectImageIntent ne voit jamais "logo"
+  // On doit transcrire, puis checker la transcription
+  if (extra.mediaType === "audio" && hasMedia) {
+    console.log("[OMNI] Vocal reçu, transcription...");
+    let mediaPart = null;
+    if (extra.mediaBase64) {
+      mediaPart = { inlineData: { mimeType: extra.mediaMime || "audio/ogg;codecs=opus", data: extra.mediaBase64 } };
+    } else if (extra.mediaUrl) {
+      mediaPart = await fetchMediaForGemini(extra.mediaUrl);
+    }
+
+    const transcribeContents = [{
+      role: "user",
+      parts: [
+        { text: "Transcris mot pour mot ce que la personne dit dans ce vocal. Ne réponds QUE par la transcription, sans ajouter de commentaire." },
+        mediaPart
+      ].filter(Boolean)
+    }];
+
+    let transcription = "";
+    try {
+      const transResult = await callGeminiWithFallback(transcribeContents, false, true);
+      transcription = (transResult.reply || "").trim();
+      console.log("[OMNI] Transcription:", transcription);
+    } catch(e) {
+      console.log("[OMNI] Transcription échouée:", e.message);
+    }
+
+    // La transcription demande une image ?
+    if (transcription) {
+      const intent = detectImageIntent(transcription);
+      if (intent.isImage) {
+        const pollinationsUrl = buildPollinationsUrl(transcription, intent.type);
+        console.log("[OMNI] Image demandée en vocal:", transcription, "->", pollinationsUrl);
+        return {
+          reply: `J'ai entendu : "${transcription}"\n\nVoilà ton ${intent.type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`,
+          imageUrl: pollinationsUrl,
+          model: "NEXORA OMNI V1 + Pollinations (vocal)"
+        };
+      }
+      // Sinon question normale en vocal, on répond à la transcription
+      const answerContents = [{ role:"user", parts:[{ text: `La personne a dit en vocal : "${transcription}". Réponds-lui directement, en court, comme sur WhatsApp.` }] }];
+      const answer = await callGeminiWithFallback(answerContents, false, false);
+      return { reply: answer.reply, imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
+    }
+    // Si transcription vide, on tombe dans le fallback normal en bas
   }
 
-  // 2. TEXTE + MEDIA (audio / pdf / image / vidéo) - COMPAT RAILWAY
+  // ===== TEXTE : IMAGE DEMANDÉE -> Pollinations direct (URL, pas base64) =====
+  // Nano Banana renvoyait du base64 énorme qui plantait Baileys, donc Pollinations seulement pour WhatsApp
+  const intent = detectImageIntent(lastText);
+  if(intent.isImage && !hasMedia){
+    const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
+    console.log("[OMNI] Image Pollinations:", pollinationsUrl);
+    return {
+      reply: `Voilà ton ${intent.type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`,
+      imageUrl: pollinationsUrl,
+      model: "NEXORA OMNI V1 + Pollinations"
+    };
+  }
+
+  // ===== TEXTE + MEDIA (image / pdf / vidéo) =====
   let mediaPart = null;
   if (extra.mediaBase64) {
-    // Railway Baileys envoie déjà le base64, pas besoin de télécharger
     mediaPart = { inlineData: { mimeType: extra.mediaMime || "audio/ogg", data: extra.mediaBase64 } };
     console.log("[OMNI] Media base64 reçu de Railway:", extra.mediaType, "taille:", extra.mediaBase64.length, "mime:", extra.mediaMime);
   } else if (extra.mediaUrl) {
@@ -200,7 +251,8 @@ async function callOMNI(messagesToSend, extra = {}) {
     return { role: m.role === "assistant" ? "model" : "user", parts };
   });
 
-  const result = await callGeminiWithFallback(contents, false);
+  const isAudio = extra.mediaType === "audio";
+  const result = await callGeminiWithFallback(contents, false, isAudio);
   return { reply: result.reply, imageUrl: result.imageData || null, model: "NEXORA OMNI V1 ("+result.model+")" };
 }
 
@@ -224,11 +276,11 @@ export default async function handler(req, res) {
   if(!secret) return res.status(500).json({success:false, error:"Erreur interne."});
   if(req.headers["x-bot-secret"]!==secret) return res.status(401).json({success:false, error:"Non autorisé."});
 
-  // ===== NOUVEAU : RAILWAY BAILEYS ENVOIE mediaBase64 + mediaType + messages ENSEMBLE =====
+  // ===== RAILWAY BAILEYS ENVOIE mediaBase64 + mediaType + messages ENSEMBLE =====
   // C'est le cas principal maintenant : vocal / photo / pdf arrivent AVEC les messages
   if (req.body?.mediaBase64 || req.body?.mediaType) {
     const mediaType = req.body?.mediaType || req.body?.type || "audio";
-    const mediaMime = req.body?.mediaMime || (mediaType === "audio" ? "audio/ogg" : mediaType === "image" ? "image/jpeg" : mediaType === "video" ? "video/mp4" : "application/pdf");
+    const mediaMime = req.body?.mediaMime || (mediaType === "audio" ? "audio/ogg;codecs=opus" : mediaType === "image" ? "image/jpeg" : mediaType === "video" ? "video/mp4" : "application/pdf");
     const messagesFromRailway = cleanMessages(req.body?.messages);
     const fallbackText = mediaType === "image" ? "Analyse cette image en détail et réponds en court"
       : mediaType === "document" ? "Lis ce document / PDF et résume-le en court"
