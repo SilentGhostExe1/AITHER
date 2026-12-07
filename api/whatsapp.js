@@ -1,6 +1,6 @@
 "use strict";
 
-// ===== OMNI V1 COMPLET - GEMINI + HUGGING FACE HF-FIRST =====
+// ===== OMNI V1 COMPLET - GEMINI + HUGGING FACE HF-FIRST + PROVIDER FIX =====
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -130,11 +130,11 @@ function cleanLogoText(rawText){
   return t || "Black ley";
 }
 
-// ===== HUGGING FACE - 3 NOUVEAUX MODELES =====
+// ===== HUGGING FACE - AVEC LE BON PROVIDER POUR CHAQUE MODELE =====
 const HF_IMAGE_MODELS = [
-  "Qwen/Qwen-Image",
-  "black-forest-labs/FLUX.1-Krea-dev",
-  "stabilityai/stable-diffusion-3-medium"
+  { model: "Qwen/Qwen-Image", provider: "together" },
+  { model: "black-forest-labs/FLUX.1-Krea-dev", provider: "fal-ai" },
+  { model: "stabilityai/stable-diffusion-xl-base-1.0", provider: "hf-inference" }
 ];
 async function callHuggingFaceImage(prompt, type = "LOGO"){
   const token = process.env.HF_TOKEN;
@@ -148,22 +148,24 @@ async function callHuggingFaceImage(prompt, type = "LOGO"){
   } else {
     finalPrompt = `High quality realistic photo of ${prompt}, detailed, sharp, professional photography, natural lighting, 4k`;
   }
-  for(const model of HF_IMAGE_MODELS){
+  for(const entry of HF_IMAGE_MODELS){
+    const model = entry.model;
+    const provider = entry.provider;
     try{
-      console.log("[HF] Essai modèle:", model);
-      const res = await fetch(`https://router.huggingface.co/hf-inference/models/${model}`, {
+      console.log("[HF] Essai modèle:", model, "via", provider);
+      const res = await fetch(`https://router.huggingface.co/${provider}/models/${model}`, {
         method: "POST",
         headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ inputs: finalPrompt })
+        body: JSON.stringify({ inputs: finalPrompt, parameters: { num_inference_steps: 20, guidance_scale: 7.5 } })
       });
       if(!res.ok){
         const txt = await res.text().catch(()=> "");
-        console.log("[HF FAIL]", model, res.status, txt.slice(0,300));
+        console.log("[HF FAIL]", model, provider, res.status, txt.slice(0,300));
         continue;
       }
       const buf = Buffer.from(await res.arrayBuffer());
       if(buf.length < 1000){ console.log("[HF] Image trop petite", model, buf.length); continue; }
-      console.log("[HF] Image OK avec", model, "taille:", buf.length);
+      console.log("[HF] Image OK avec", model, "via", provider, "taille:", buf.length);
       return `data:image/png;base64,${buf.toString("base64")}`;
     }catch(e){ console.log("[HF ERROR]", model, e.message); continue; }
   }
@@ -305,16 +307,13 @@ async function callOMNI(messagesToSend, extra = {}) {
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
     if(intent.type === "LOGO"){
-      // 1. HF D'ABORD - 3 nouveaux modèles
       const hfImageFirst = await callHuggingFaceImage(lastText, "LOGO");
       if(hfImageFirst) return { reply: R.imageGen("LOGO"), imageUrl: hfImageFirst, model: "NEXORA OMNI V1 + Hugging Face (logo)" };
-      // 2. Gemini ensuite
       try {
         const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${cleanLogoText(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
         const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
         if(logoResult.imageData) return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
       } catch(e) { console.log("[OMNI] Logo Gemini échoué:", e.message); }
-      // 3. Pollinations en dernier recours - pour ne jamais rester bloqué sur quota
       const pollinationsLogo = buildPollinationsUrl(cleanLogoText(lastText), "LOGO");
       return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, model: "NEXORA OMNI V1 + Pollinations (logo dernier recours)" };
     }
