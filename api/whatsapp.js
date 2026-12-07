@@ -134,6 +134,7 @@ async function fetchMediaForGemini(mediaUrl){
   }catch{ return null; }
 }
 
+// ===== FIX 1 : Nano Banana ne veut pas de system_instruction =====
 async function callGeminiWithFallback(contents, isImageGen = false, isAudio = false){
   const apiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_2 || process.env.GOOGLE_API_KEY;
   if(!apiKey) throw new Error("GEMINI_API_KEY manquant dans Vercel");
@@ -143,17 +144,27 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
   let lastError = null;
   for(const model of models){
     try{
+      const body = {
+        contents,
+        generationConfig:{ temperature:0.7, maxOutputTokens: 2000 }
+      };
+      if(!isImageGen){
+        body.system_instruction = { parts:[{ text: SYSTEM_PROMPT }] };
+      } else {
+        body.generationConfig.responseModalities = ["TEXT", "IMAGE"];
+        body.generationConfig.imageConfig = { aspectRatio: "1:1" };
+      }
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
         method:"POST",
         headers:{ "Content-Type":"application/json" },
-        body: JSON.stringify({
-          system_instruction:{ parts:[{ text: SYSTEM_PROMPT }] },
-          contents,
-          generationConfig:{ temperature:0.7, maxOutputTokens: 2000 }
-        })
+        body: JSON.stringify(body)
       });
       const data = await res.json().catch(()=>null);
-      if(!res.ok){ lastError = data?.error?.message || "Gemini "+res.status; continue; }
+      if(!res.ok){ 
+        console.log("[GEMINI FAIL]", model, data?.error?.message || res.status);
+        lastError = data?.error?.message || "Gemini "+res.status; 
+        continue; 
+      }
       const parts = data?.candidates?.[0]?.content?.parts || [];
       const text = parts.filter(p=>p.text).map(p=>p.text).join("");
       const imgPart = parts.find(p=>p.inlineData);
@@ -173,9 +184,7 @@ async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
 
-  // ===== 1. PHOTO + "REFAIS / RECRÉE / TRANSFORME" = ÉDITION AVEC NANO BANANA =====
-  // Pollinations ne voit PAS ta photo, il invente (ex: un chat). Nano Banana, lui, voit ta photo.
-  // CE BLOC DOIT ÊTRE AVANT LE BLOC ANALYSE, sinon il ne s'exécute jamais.
+  // ===== 1. PHOTO + "REFAIS" = ÉDITION AVEC NANO BANANA =====
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = lastText.toLowerCase();
     const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") ||
@@ -187,36 +196,40 @@ async function callOMNI(messagesToSend, extra = {}) {
                    t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") ||
                    t.includes("remake") || t.includes("redo") || t.includes("edit");
 
+    // ===== FIX 2 : try/catch autour de l'édition, sinon ça plante tout =====
     if (isEdit) {
-      console.log("[OMNI] Édition photo demandée:", lastText);
-      let mediaPart = null;
-      if (extra.mediaBase64) {
-        mediaPart = { inlineData: { mimeType: extra.mediaMime || "image/jpeg", data: extra.mediaBase64 } };
-      } else if (extra.mediaUrl) {
-        mediaPart = await fetchMediaForGemini(extra.mediaUrl);
+      try {
+        console.log("[OMNI] Édition photo demandée:", lastText);
+        let mediaPart = null;
+        if (extra.mediaBase64) {
+          mediaPart = { inlineData: { mimeType: extra.mediaMime || "image/jpeg", data: extra.mediaBase64 } };
+        } else if (extra.mediaUrl) {
+          mediaPart = await fetchMediaForGemini(extra.mediaUrl);
+        }
+        if (!mediaPart) throw new Error("Media vide pour édition");
+        const editContents = [{
+          role: "user",
+          parts: [
+            { text: `Édite / refais cette image selon cette demande : "${lastText}". Garde la même personne / même sujet, même composition, juste applique la modification demandée. Génère la nouvelle image.` },
+            mediaPart
+          ]
+        }];
+        const editResult = await callGeminiWithFallback(editContents, true, false);
+        if (editResult.imageData) {
+          return {
+            reply: `Voilà ta photo refaite 🎨\nDis-moi si tu veux une autre version.`,
+            imageUrl: editResult.imageData,
+            model: "NEXORA OMNI V1 + Nano Banana (édition)"
+          };
+        }
+        console.log("[OMNI] Édition sans image, fallback analyse");
+      } catch(e) {
+        console.log("[OMNI] Édition échouée, fallback analyse:", e.message);
       }
-      if (!mediaPart) throw new Error("Media vide pour édition");
-      const editContents = [{
-        role: "user",
-        parts: [
-          { text: `Édite / refais cette image selon cette demande : "${lastText}". Garde la même personne / même sujet, même composition, juste applique la modification demandée. Génère la nouvelle image.` },
-          mediaPart
-        ]
-      }];
-      const editResult = await callGeminiWithFallback(editContents, true, false);
-      if (editResult.imageData) {
-        return {
-          reply: `Voilà ta photo refaite 🎨\nDis-moi si tu veux une autre version.`,
-          imageUrl: editResult.imageData,
-          model: "NEXORA OMNI V1 + Nano Banana (édition)"
-        };
-      }
-      // Si Nano Banana ne renvoie pas d'image, on continue vers l'analyse normale
-      console.log("[OMNI] Édition sans image, fallback analyse");
     }
   }
 
-  // ===== 2. PHOTO / PDF / VIDÉO : ANALYSE, ON NE GÉNÈRE PAS =====
+  // ===== 2. PHOTO / PDF / VIDÉO : ANALYSE =====
   if (hasMedia && extra.mediaType !== "audio") {
     console.log("[OMNI] Analyse média:", extra.mediaType, "taille:", extra.mediaBase64?.length || 0);
     let mediaPart = null;
@@ -237,7 +250,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     return { reply: result.reply, imageUrl: null, model: "NEXORA OMNI V1 (analyse média)" };
   }
 
-  // ===== 3. VOCAL : TRANSCRIRE D'ABORD, PUIS VÉRIFIER SI C'EST UNE IMAGE =====
+  // ===== 3. VOCAL =====
   if (extra.mediaType === "audio" && hasMedia) {
     console.log("[OMNI] Vocal reçu, transcription...");
     let mediaPart = null;
@@ -279,7 +292,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
   }
 
-  // ===== 4. TEXTE : IMAGE DEMANDÉE -> Pollinations direct =====
+  // ===== 4. TEXTE : IMAGE DEMANDÉE -> Pollinations =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
