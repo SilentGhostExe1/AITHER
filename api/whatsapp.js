@@ -1,6 +1,6 @@
 "use strict";
 
-// ===== OMNI V1 COMPLET - GEMINI + HUGGING FACE HF-FIRST + PROVIDER FIX =====
+// ===== OMNI V1 COMPLET - GEMINI + HF + POLLINATIONS GPTIMAGE POUR LOGOS =====
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -114,13 +114,24 @@ function detectImageIntent(text){
   if(t.includes("image") || t.includes("photo") || t.includes("foto") || t.includes("dessin") || t.includes("genere") || t.includes("génère") || t.includes("fè m") || t.includes("fais moi") || t.includes("crée") || t.includes("cree")) return { type:"IMAGE", isImage:true };
   return { isImage:false };
 }
+
+// ===== POLLINATIONS - GPTIMAGE POUR LES LOGOS (texte exact), FLUX POUR LE RESTE =====
 function buildPollinationsUrl(prompt, type){
   let clean = normalizeBoldUnicode(prompt||"").replace(/fè m yon|fè m|fais moi|fais-moi|génère|genere|crée|cree|peux-tu|peut tu|svp|please/gi, "").trim();
+  if(!clean) clean = prompt;
   let enhanced = prompt;
-  if(type==="LOGO") enhanced = `Professional minimalist vector logo for "${clean}", clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges`;
-  else if(type==="POSTER") enhanced = `Professional poster design for "${clean}", vibrant colors, cinematic, high quality, clean typography, detailed`;
-  else enhanced = `High quality realistic photo of ${clean}, detailed, sharp, professional photography, natural lighting, 4k`;
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${Math.floor(Math.random()*100000)}&model=flux&nologo=true&enhance=false`;
+  let model = "flux";
+  if(type==="LOGO"){
+    // Pour un logo, on veut JUSTE le texte, pas une longue description qui embrouille Pollinations
+    const logoText = cleanLogoText(prompt);
+    enhanced = `Logo with text "${logoText}", minimalist vector logo, clean flat design, bold readable text, centered, white background`;
+    model = "gptimage"; // gptimage écrit le texte beaucoup mieux que flux
+  } else if(type==="POSTER"){
+    enhanced = `Professional poster design for "${clean}", vibrant colors, cinematic, high quality, clean typography, detailed`;
+  } else {
+    enhanced = `High quality realistic photo of ${clean}, detailed, sharp, professional photography, natural lighting, 4k`;
+  }
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${Math.floor(Math.random()*100000)}&model=${model}&nologo=true&enhance=false`;
 }
 
 function cleanLogoText(rawText){
@@ -130,7 +141,7 @@ function cleanLogoText(rawText){
   return t || "Black ley";
 }
 
-// ===== HUGGING FACE - AVEC LE BON PROVIDER POUR CHAQUE MODELE =====
+// ===== HUGGING FACE - AVEC LE BON PROVIDER =====
 const HF_IMAGE_MODELS = [
   { model: "Qwen/Qwen-Image", provider: "together" },
   { model: "black-forest-labs/FLUX.1-Krea-dev", provider: "fal-ai" },
@@ -293,7 +304,7 @@ async function callOMNI(messagesToSend, extra = {}) {
             if (logoResult.imageData) return { reply: VR.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
           } catch(e) {}
           const pollinationsVocal = buildPollinationsUrl(transcription, "LOGO");
-          return { reply: VR.imageGen("LOGO"), imageUrl: pollinationsVocal, model: "NEXORA OMNI V1 + Pollinations (logo vocal)" };
+          return { reply: VR.imageGen("LOGO"), imageUrl: pollinationsVocal, model: "NEXORA OMNI V1 + Pollinations gptimage (logo vocal)" };
         }
         const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
         const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
@@ -303,7 +314,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     } catch(e){ throw e; }
   }
 
-  // ===== 4. TEXTE : LOGO = HF D'ABORD, PUIS GEMINI, PUIS POLLINATIONS =====
+  // ===== 4. TEXTE : LOGO = HF D'ABORD, PUIS GEMINI, PUIS POLLINATIONS GPTIMAGE =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
     if(intent.type === "LOGO"){
@@ -315,7 +326,7 @@ async function callOMNI(messagesToSend, extra = {}) {
         if(logoResult.imageData) return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
       } catch(e) { console.log("[OMNI] Logo Gemini échoué:", e.message); }
       const pollinationsLogo = buildPollinationsUrl(cleanLogoText(lastText), "LOGO");
-      return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, model: "NEXORA OMNI V1 + Pollinations (logo dernier recours)" };
+      return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, model: "NEXORA OMNI V1 + Pollinations gptimage (logo)" };
     }
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
     return { reply: R.imageGen(intent.type), imageUrl: pollinationsUrl, model: "NEXORA OMNI V1 + Pollinations" };
