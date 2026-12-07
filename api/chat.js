@@ -68,7 +68,11 @@ const AITHER_MODELS = {
     "nexora-one": {
         name: "NEXORA ONE",
         provider: "groq",
-        providerModel: "openai/gpt-oss-20b",
+        providerModel: "qwen/qwen3.8-27b",
+        fallbackModels: [
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b"
+        ],
         status: "active",
         multimodal: false,
         webSearch: false
