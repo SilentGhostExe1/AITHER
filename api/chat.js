@@ -1,8 +1,7 @@
-
 /* =====================================================
    AITHER — NEXORA ONE + NEXORA OMNI V1
    Secure AI Chat Backend
-   Version 3.7.1
+   Version 3.8.0
 
    Supabase Authentication + Conversation Storage
    Supabase Private Storage Attachments
@@ -12,7 +11,7 @@
    Gemini key backup + model fallback
    Google Search Grounding
    Model-generated dynamic welcome
-   Nano Banana image generation and editing
+   Nano Banana multi-model image generation and editing
 
    AITHER Intelligence — Shared Model Identity
    Private prompts embedded in this file
@@ -47,10 +46,16 @@ const GEMINI_ATTEMPT_TIMEOUT_MS = Math.min(
     12000
 );
 
-/* Image generation has its own timeout. */
+/* Total image-generation time budget. */
 const IMAGE_GENERATION_TIMEOUT_MS = Math.min(
-    Number(process.env.IMAGE_GENERATION_TIMEOUT_MS) || 45000,
+    Number(process.env.IMAGE_GENERATION_TIMEOUT_MS) || 55000,
     55000
+);
+
+/* Maximum time allowed for one image-model attempt. */
+const IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS = Math.min(
+    Number(process.env.IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS) || 18000,
+    20000
 );
 
 const GEMINI_THINKING_LEVEL = ["LOW", "MEDIUM", "HIGH"].includes(
@@ -84,7 +89,22 @@ const GEMINI_TEXT_FALLBACKS = [
     "gemini-3.5-flash-lite"
 ];
 
-const NANO_BANANA_MODEL = "gemini-nano-banana-2.1";
+/*
+ * NANO BANANA IMAGE MODEL CASCADE
+ *
+ * 1. Gemini 3.1 Flash Image — Nano Banana 2
+ * 2. Gemini 3 Pro Image — Nano Banana Pro
+ * 3. Gemini 2.5 Flash Image — Nano Banana
+ *
+ * The next model is attempted only when the previous
+ * model fails. The backup API key is also supported.
+ */
+
+const NANO_BANANA_MODELS = [
+    "gemini-3.1-flash-image",
+    "gemini-3-pro-image",
+    "gemini-2.5-flash-image"
+];
 
 /* 3. ATTACHMENT TYPES */
 
@@ -145,9 +165,6 @@ const GEMINI_FILE_MIME_TYPES = new Set([
  *
  * NEXORA OMNI V1:
  * Second official AI model of AITHER Intelligence.
- *
- * Both models understand their shared origin,
- * their respective missions and their complementary roles.
  *
  * These prompts remain private on the server.
  */
@@ -1786,7 +1803,48 @@ async function generateWelcome(model) {
     return parseWelcomeResponse(raw);
 }
 
-/* 18. NANO BANANA IMAGE GENERATION */
+/* 18. NANO BANANA MULTI-MODEL IMAGE GENERATION */
+
+function getImageDataPart(part) {
+    if (!part || typeof part !== "object") {
+        return null;
+    }
+
+    const inlineData = part.inlineData ||
+        part.inline_data ||
+        null;
+
+    if (
+        !inlineData ||
+        typeof inlineData.data !== "string" ||
+        !inlineData.data
+    ) {
+        return null;
+    }
+
+    const mimeType = normalizeMime(
+        inlineData.mimeType || inlineData.mime_type
+    );
+
+    if (!mimeType) {
+        return null;
+    }
+
+    return {
+        data: inlineData.data,
+        mimeType
+    };
+}
+
+function isRetryableImageStatus(status) {
+    return !status ||
+        status === 401 ||
+        status === 403 ||
+        status === 404 ||
+        status === 408 ||
+        status === 429 ||
+        status >= 500;
+}
 
 async function generateNanoBananaImage(
     prompt,
@@ -1797,9 +1855,11 @@ async function generateNanoBananaImage(
     );
 
     for (const part of attachmentParts) {
+        const imageData = getImageDataPart(part);
+
         if (
-            !part.inlineData ||
-            !part.inlineData.mimeType.startsWith("image/")
+            !imageData ||
+            !imageData.mimeType.startsWith("image/")
         ) {
             throw createBackendError(
                 "IMAGE_EDIT_REQUIRES_IMAGES_ONLY",
@@ -1817,12 +1877,24 @@ async function generateNanoBananaImage(
         ]
     }];
 
-    const keys = [
-        process.env.GEMINI_API_KEY,
-        process.env.GEMINI_API_KEY_BACKUP
-    ].filter((key, index, array) =>
-        key && array.indexOf(key) === index
-    );
+    const keys = [];
+
+    if (process.env.GEMINI_API_KEY) {
+        keys.push({
+            name: "PRIMARY",
+            value: process.env.GEMINI_API_KEY
+        });
+    }
+
+    if (
+        process.env.GEMINI_API_KEY_BACKUP &&
+        process.env.GEMINI_API_KEY_BACKUP !== process.env.GEMINI_API_KEY
+    ) {
+        keys.push({
+            name: "BACKUP",
+            value: process.env.GEMINI_API_KEY_BACKUP
+        });
+    }
 
     if (!keys.length) {
         throw createBackendError(
@@ -1832,152 +1904,296 @@ async function generateNanoBananaImage(
         );
     }
 
+    /*
+     * Global deadline prevents the fallback cascade
+     * from exceeding the configured function time budget.
+     */
+    const startedAt = Date.now();
+
+    const deadline =
+        startedAt + IMAGE_GENERATION_TIMEOUT_MS;
+
     let lastError = null;
+    let attemptsMade = 0;
 
-    for (let index = 0; index < keys.length; index++) {
-        const key = keys[index];
-        const keyName = index === 0 ? "PRIMARY" : "BACKUP";
+    /*
+     * Model-first fallback:
+     *
+     * Primary key:
+     *   Model 1 -> Model 2 -> Model 3
+     *
+     * Backup key:
+     *   Model 1 -> Model 2 -> Model 3
+     *
+     * A successful model immediately returns the image.
+     */
 
-        try {
-            const response = await fetch(
-                `${GEMINI_API_URL}${NANO_BANANA_MODEL}:generateContent`,
-                {
-                    method: "POST",
-                    headers: {
-                        "x-goog-api-key": key,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        contents,
-                        generationConfig: {
-                            responseModalities: ["TEXT", "IMAGE"],
-                            imageConfig: {
-                                aspectRatio: "1:1",
-                                imageSize: "1K"
-                            }
-                        }
-                    }),
-                    signal: AbortSignal.timeout(
-                        IMAGE_GENERATION_TIMEOUT_MS
-                    )
-                }
-            );
+    for (const key of keys) {
+        for (const modelName of NANO_BANANA_MODELS) {
+            const remainingTime = deadline - Date.now();
 
-            const data = await readResponse(response);
-
-            if (!response.ok) {
-                const providerError = data?.error || {};
-
-                console.error(
-                    "[AITHER IMAGE PROVIDER ERROR]",
-                    {
-                        key: keyName,
-                        model: NANO_BANANA_MODEL,
-                        status: response.status,
-                        code: providerError.status || null,
-                        message: String(
-                            providerError.message || "No provider message"
-                        ).slice(0, 500)
-                    }
+            if (remainingTime <= 1000) {
+                console.warn(
+                    "[AITHER IMAGE] Global generation time budget exhausted."
                 );
-
-                const error = createBackendError(
-                    "IMAGE_PROVIDER_ERROR",
-                    502,
-                    "IMAGE_PROVIDER_ERROR"
-                );
-
-                error.providerStatus = response.status;
-                error.providerCode = providerError.status || null;
-
-                throw error;
+                break;
             }
 
-            const candidate = data?.candidates?.[0];
-
-            const parts =
-                candidate?.content?.parts || [];
-
-            const imagePart = parts.find(part =>
-                part.inlineData?.data &&
-                part.inlineData?.mimeType
-            );
-
-            const textReply = parts
-                .filter(part =>
-                    typeof part.text === "string" &&
-                    !part.thought
+            const attemptTimeout = Math.max(
+                1000,
+                Math.min(
+                    IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS,
+                    remainingTime - 500
                 )
-                .map(part => part.text)
-                .join("")
-                .trim();
+            );
 
-            if (!imagePart) {
-                console.error(
-                    "[AITHER IMAGE OUTPUT MISSING]",
+            attemptsMade++;
+
+            try {
+                console.info(
+                    "[AITHER IMAGE ATTEMPT]",
                     {
-                        key: keyName,
-                        model: NANO_BANANA_MODEL,
-                        finishReason: candidate?.finishReason || null,
-                        blockReason:
-                            data?.promptFeedback?.blockReason || null
+                        key: key.name,
+                        model: modelName,
+                        attempt: attemptsMade,
+                        timeoutMs: attemptTimeout
                     }
                 );
 
-                throw createBackendError(
-                    "IMAGE_OUTPUT_MISSING",
-                    502,
-                    "IMAGE_OUTPUT_MISSING"
+                const response = await fetch(
+                    `${GEMINI_API_URL}${modelName}:generateContent`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "x-goog-api-key": key.value,
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            contents,
+                            generationConfig: {
+                                responseModalities: [
+                                    "TEXT",
+                                    "IMAGE"
+                                ],
+                                imageConfig: {
+                                    aspectRatio: "1:1",
+                                    imageSize: "1K"
+                                }
+                            }
+                        }),
+                        signal: AbortSignal.timeout(
+                            attemptTimeout
+                        )
+                    }
                 );
-            }
 
-            const mimeType = normalizeMime(
-                imagePart.inlineData.mimeType
-            );
+                const data = await readResponse(response);
 
-            if (
-                !["image/png", "image/jpeg", "image/webp"]
-                    .includes(mimeType)
-            ) {
-                throw createBackendError(
-                    "IMAGE_OUTPUT_INVALID",
-                    502,
-                    "IMAGE_OUTPUT_INVALID"
-                );
-            }
+                if (!response.ok) {
+                    const providerError = data?.error || {};
 
-            return {
-                mimeType,
-                imageBase64: imagePart.inlineData.data,
-                text: textReply
-            };
+                    console.error(
+                        "[AITHER IMAGE PROVIDER ERROR]",
+                        {
+                            key: key.name,
+                            model: modelName,
+                            status: response.status,
+                            providerCode:
+                                providerError.status || null,
+                            providerMessage: String(
+                                providerError.message ||
+                                "No provider message"
+                            ).slice(0, 500)
+                        }
+                    );
 
-        } catch (error) {
-            lastError = error;
+                    const error = createBackendError(
+                        "IMAGE_PROVIDER_ERROR",
+                        502,
+                        "IMAGE_PROVIDER_ERROR"
+                    );
 
-            const timeout = isTimeoutError(error);
+                    error.providerStatus = response.status;
+                    error.providerCode =
+                        providerError.status || null;
 
-            console.error(
-                "[AITHER IMAGE ATTEMPT FAILED]",
-                {
-                    key: keyName,
-                    model: NANO_BANANA_MODEL,
-                    code: error.code || "UNKNOWN_ERROR",
-                    errorName: error.name || null,
-                    providerStatus: error.providerStatus || null,
-                    timeout
+                    throw error;
                 }
-            );
 
-            if (timeout) {
-                lastError = createBackendError(
-                    "IMAGE_GENERATION_TIMEOUT",
-                    504,
-                    "IMAGE_GENERATION_TIMEOUT"
+                const candidate = data?.candidates?.[0];
+
+                const parts =
+                    candidate?.content?.parts || [];
+
+                const imagePart = parts
+                    .map(getImageDataPart)
+                    .find(item =>
+                        item &&
+                        item.mimeType.startsWith("image/")
+                    );
+
+                const textReply = parts
+                    .filter(part =>
+                        typeof part.text === "string" &&
+                        !part.thought
+                    )
+                    .map(part => part.text)
+                    .join("")
+                    .trim();
+
+                if (!imagePart) {
+                    const blockReason =
+                        data?.promptFeedback?.blockReason || null;
+
+                    const finishReason =
+                        candidate?.finishReason || null;
+
+                    console.error(
+                        "[AITHER IMAGE OUTPUT MISSING]",
+                        {
+                            key: key.name,
+                            model: modelName,
+                            finishReason,
+                            blockReason
+                        }
+                    );
+
+                    const error = createBackendError(
+                        blockReason
+                            ? "IMAGE_GENERATION_BLOCKED"
+                            : "IMAGE_OUTPUT_MISSING",
+                        502,
+                        blockReason
+                            ? "IMAGE_GENERATION_BLOCKED"
+                            : "IMAGE_OUTPUT_MISSING"
+                    );
+
+                    error.providerStatus = 200;
+
+                    throw error;
+                }
+
+                if (
+                    ![
+                        "image/png",
+                        "image/jpeg",
+                        "image/webp"
+                    ].includes(imagePart.mimeType)
+                ) {
+                    const error = createBackendError(
+                        "IMAGE_OUTPUT_INVALID",
+                        502,
+                        "IMAGE_OUTPUT_INVALID"
+                    );
+
+                    error.providerStatus = 200;
+
+                    throw error;
+                }
+
+                console.info(
+                    "[AITHER IMAGE SUCCESS]",
+                    {
+                        key: key.name,
+                        model: modelName,
+                        mimeType: imagePart.mimeType,
+                        attemptsMade
+                    }
                 );
+
+                return {
+                    mimeType: imagePart.mimeType,
+                    imageBase64: imagePart.data,
+                    text: textReply,
+                    actualModel: modelName
+                };
+
+            } catch (error) {
+                let normalizedError = error;
+
+                if (isTimeoutError(error)) {
+                    normalizedError = createBackendError(
+                        "IMAGE_GENERATION_TIMEOUT",
+                        504,
+                        "IMAGE_GENERATION_TIMEOUT"
+                    );
+
+                    normalizedError.providerStatus = null;
+                }
+
+                lastError = normalizedError;
+
+                console.error(
+                    "[AITHER IMAGE ATTEMPT FAILED]",
+                    {
+                        key: key.name,
+                        model: modelName,
+                        code: normalizedError.code ||
+                            "UNKNOWN_ERROR",
+                        errorName: error.name || null,
+                        providerStatus:
+                            normalizedError.providerStatus || null,
+                        providerCode:
+                            normalizedError.providerCode || null,
+                        attemptsMade
+                    }
+                );
+
+                /*
+                 * Do not retry malformed requests.
+                 * Continue to another model for provider errors,
+                 * missing image output, timeouts and service errors.
+                 */
+                if (
+                    normalizedError.code ===
+                        "IMAGE_EDIT_REQUIRES_IMAGES_ONLY"
+                ) {
+                    throw normalizedError;
+                }
+
+                const status =
+                    normalizedError.providerStatus || null;
+
+                if (
+                    normalizedError.code === "IMAGE_PROVIDER_ERROR" &&
+                    !isRetryableImageStatus(status)
+                ) {
+                    console.warn(
+                        "[AITHER IMAGE] Non-retryable provider response."
+                    );
+                }
             }
         }
+
+        if (Date.now() >= deadline) {
+            break;
+        }
     }
+
+    if (
+        Date.now() >= deadline &&
+        (
+            !lastError ||
+            lastError.code !== "IMAGE_GENERATION_TIMEOUT"
+        )
+    ) {
+        lastError = createBackendError(
+            "IMAGE_GENERATION_TIMEOUT",
+            504,
+            "IMAGE_GENERATION_TIMEOUT"
+        );
+    }
+
+    console.error(
+        "[AITHER IMAGE FALLBACK EXHAUSTED]",
+        {
+            models: NANO_BANANA_MODELS,
+            keysAttempted: keys.map(key => key.name),
+            attemptsMade,
+            lastCode: lastError?.code || null,
+            providerStatus: lastError?.providerStatus || null
+        }
+    );
 
     throw createBackendError(
         lastError?.code || "IMAGE_GENERATION_FAILED",
@@ -2175,7 +2391,8 @@ export default async function handler(req, res) {
                     dataUrl:
                         `data:${generated.mimeType};base64,${generated.imageBase64}`
                 },
-                text: generated.text
+                text: generated.text,
+                imageModel: generated.actualModel
             });
         }
 
@@ -2353,7 +2570,9 @@ export default async function handler(req, res) {
         console.error("[AITHER BACKEND ERROR]", {
             stage: currentStage,
             code: error.code || "UNKNOWN_ERROR",
-            status: error.status || 500
+            status: error.status || 500,
+            providerStatus: error.providerStatus || null,
+            providerCode: error.providerCode || null
         });
 
         const status =
@@ -2370,11 +2589,14 @@ export default async function handler(req, res) {
 
         if (
             code === "GEMINI_TIMEOUT" ||
-            code === "GROQ_TIMEOUT" ||
-            code === "IMAGE_GENERATION_TIMEOUT"
+            code === "GROQ_TIMEOUT"
         ) {
             message =
                 "Le modèle met trop de temps à répondre. Réessaie.";
+
+        } else if (code === "IMAGE_GENERATION_TIMEOUT") {
+            message =
+                "La génération d'image prend trop de temps. Réessaie.";
 
         } else if (code === "GEMINI_API_KEYS_MISSING") {
             message =
@@ -2384,14 +2606,21 @@ export default async function handler(req, res) {
             message =
                 "Le service de conversation n'est pas configuré.";
 
+        } else if (code === "IMAGE_PROVIDER_ERROR") {
+            message =
+                "Le service de génération d'image a rencontré une erreur. Réessaie dans quelques instants.";
+
+        } else if (code === "IMAGE_GENERATION_BLOCKED") {
+            message =
+                "Cette demande ne peut pas être utilisée pour générer une image. Essaie une autre description.";
+
         } else if (
             code === "IMAGE_GENERATION_FAILED" ||
-            code === "IMAGE_PROVIDER_ERROR" ||
             code === "IMAGE_OUTPUT_MISSING" ||
             code === "IMAGE_OUTPUT_INVALID"
         ) {
             message =
-                "La génération d'image a échoué. Consulte les journaux pour connaître la cause.";
+                "La génération d'image a échoué après plusieurs tentatives. Réessaie avec une autre demande.";
 
         } else if (status === 429) {
             message =
