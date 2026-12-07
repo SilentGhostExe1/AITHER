@@ -5,6 +5,11 @@ import { NEXORA_PROMPT } from "./_prompt.js";
 const GROQ_API_URL =
     "https://api.groq.com/openai/v1/chat/completions";
 
+// MODELES - ORDRE DE PRIORITE
+// 1. llama-3.1-8b-instant = 1M tokens/jour, rapide, parfait pour ONE
+// 2. openai/gpt-oss-20b = 200k tokens/jour, en secours seulement
+const MODELS = ["llama-3.1-8b-instant", "openai/gpt-oss-20b"];
+
 const SYSTEM_PROMPT = NEXORA_PROMPT.systemPrompt + `
 
 # CONTEXT
@@ -143,22 +148,29 @@ function formatForWhatsApp(text) {
         .join("");
 }
 
+// ===== NOUVEAU : ECONOMIE DE TOKENS =====
+// Avant: 20 messages + 50000 chars par message = 6000 tokens par requete
+// Maintenant: 6 messages max + 2000 chars par message = ~800 tokens
 function cleanMessages(input) {
-    if (!Array.isArray(input) || input.length === 0 || input.length > 20) {
+    if (!Array.isArray(input) || input.length === 0) {
         return null;
     }
+    // Garde seulement les 6 derniers messages
+    const sliced = input.slice(-6);
     const out = [];
-    for (const m of input) {
+    for (const m of sliced) {
         if (!m || !["user", "assistant"].includes(m.role) || typeof m.content !== "string") continue;
-        const content = m.content.trim();
-        if (!content || content.length > 50000) continue;
+        let content = m.content.trim();
+        if (!content) continue;
+        // Coupe chaque message a 2000 caracteres max pour economiser les tokens
+        if (content.length > 2000) content = content.slice(0, 2000) + "\n...[tronque pour WhatsApp]";
         out.push({ role: m.role, content });
     }
     if (out.length === 0 || out[out.length - 1].role !== "user") return null;
     return out;
 }
 
-// ===== ===== ===== FETCH CODE FROM LINK - CORRIGÉ POUR index.html ===== ===== =====
+// ===== ===== ===== FETCH CODE FROM LINK ===== ===== =====
 function extractUrl(text) {
     if (!text) return null;
     const match = text.match(/https?:\/\/[^\s"'<>]+/i);
@@ -167,18 +179,14 @@ function extractUrl(text) {
 
 function convertToRawUrl(url) {
     try {
-        // 1. GitHub avec /blob/ : github.com/user/repo/blob/main/index.html
         if (url.includes("github.com") && url.includes("/blob/")) {
             return url.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/");
         }
-        // 2. GitHub SANS /blob/ : github.com/user/repo/index.html ou /tree/main/index.html
         if (url.includes("github.com") && !url.includes("/blob/")) {
             let clean = url.replace("github.com", "raw.githubusercontent.com");
             clean = clean.replace("/tree/", "/");
-            // Si pas de branche main/master, on ajoute /main/
             if (!clean.includes("/main/") && !clean.includes("/master/")) {
                 const parts = clean.split("/");
-                // https:,,raw.githubusercontent.com,user,repo,index.html
                 if (parts.length >= 6) {
                     parts.splice(5, 0, "main");
                     clean = parts.join("/");
@@ -186,21 +194,17 @@ function convertToRawUrl(url) {
             }
             return clean;
         }
-        // 3. Gist
         if (url.includes("gist.github.com")) {
             return url.replace("gist.github.com", "gist.githubusercontent.com") + "/raw";
         }
-        // 4. Pastebin
         if (url.includes("pastebin.com/") && !url.includes("/raw/")) {
             const id = url.split("pastebin.com/")[1].split("/")[0].split("?")[0];
             if (id) return "https://pastebin.com/raw/" + id;
         }
-        // 5. Google Drive : drive.google.com/file/d/ID/view -> uc?export=download&id=ID
         if (url.includes("drive.google.com") && url.includes("/d/")) {
             const id = url.split("/d/")[1].split("/")[0];
             if (id) return "https://drive.google.com/uc?export=download&id=" + id;
         }
-        // 6. Sinon on laisse tel quel (raw.githubusercontent, pastebin raw, etc.)
         return url;
     } catch { return url; }
 }
@@ -210,7 +214,7 @@ async function fetchCodeFromUrl(url) {
         const rawUrl = convertToRawUrl(url);
         console.log("[FETCH LINK] Original:", url, "-> Raw:", rawUrl);
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 15000);
+        const timeout = setTimeout(() => controller.abort(), 10000);
         const res = await fetch(rawUrl, {
             signal: controller.signal,
             headers: { "User-Agent": "NEXORA-ONE / AITHER" }
@@ -222,14 +226,14 @@ async function fetchCodeFromUrl(url) {
         }
         const text = await res.text();
         if (!text || text.length < 10) return null;
-        // Si on a récupéré une page HTML de GitHub au lieu du code, on le détecte
         if (text.includes("<html") && text.includes("github.com") && url.includes("github.com")) {
             console.log("[FETCH LINK] Got GitHub HTML page instead of raw code");
             return null;
         }
         const totalLines = text.split("\n").length;
-        const truncated = text.length > 30000;
-        const preview = truncated ? text.slice(0, 30000) : text;
+        // REDUIT : 8000 chars max au lieu de 30000, sinon ca tue le quota
+        const truncated = text.length > 8000;
+        const preview = truncated ? text.slice(0, 8000) : text;
         return {
             totalChars: text.length,
             totalLines,
@@ -242,6 +246,53 @@ async function fetchCodeFromUrl(url) {
     }
 }
 // ===== ===== ===== FIN FETCH CODE ===== ===== =====
+
+// ===== NOUVEAU : APPEL GROQ AVEC FALLBACK AUTOMATIQUE =====
+async function callGroq(apiKey, messagesToSend) {
+    let lastError = null;
+    for (const model of MODELS) {
+        try {
+            console.log("[AITHER WHATSAPP GROQ] Trying model:", model);
+            const response = await fetch(GROQ_API_URL, {
+                method: "POST",
+                headers: {
+                    "Authorization": "Bearer " + apiKey,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    model: model,
+                    messages: [
+                        { role: "system", content: SYSTEM_PROMPT },
+                        ...messagesToSend
+                    ],
+                    temperature: 0.7,
+                    max_completion_tokens: 800
+                })
+            });
+
+            const data = await response.json().catch(() => null);
+
+            if (response.ok) {
+                const reply = data?.choices?.[0]?.message?.content?.trim();
+                if (reply) return { reply, model };
+                continue;
+            }
+
+            // Si 429 = quota, on passe au modele suivant
+            console.error("[AITHER WHATSAPP GROQ] 429/ERROR on", model, response.status, data?.error?.message);
+            lastError = data?.error?.message || "Groq error " + response.status;
+            if (response.status === 429) continue;
+            // Autre erreur, on essaie quand meme le modele suivant
+            continue;
+
+        } catch (e) {
+            console.error("[AITHER WHATSAPP GROQ] Fetch error on", model, e.message);
+            lastError = e.message;
+            continue;
+        }
+    }
+    throw new Error(lastError || "Tous les modeles Groq sont indisponibles");
+}
 
 export default async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
@@ -280,6 +331,24 @@ export default async function handler(req, res) {
         return res.status(401).json({ success: false, error: "Non autorisé." });
     }
 
+    // ===== NOUVEAU : GESTION PHOTO / VOCAL =====
+    // Si ton bot WhatsApp envoie type=image ou type=audio, on ne reste plus muet
+    const incomingType = req.body?.type || req.body?.messageType;
+    if (incomingType === "image") {
+        return res.status(200).json({
+            success: true,
+            reply: formatForWhatsApp("📸 Je vois que tu m'as envoyé une photo, mais moi, NEXORA ONE, je ne vois que le texte.\n\nPour les photos, c'est mon frère qui s'en occupe : NEXORA OMNI V1 🚀\n\nTeste-le ici, il va analyser ta photo tout de suite :\n👉 https://aither-pi.vercel.app"),
+            isMediaRedirect: true
+        });
+    }
+    if (incomingType === "audio" || incomingType === "voice") {
+        return res.status(200).json({
+            success: true,
+            reply: formatForWhatsApp("🎙️ Je vois que tu m'as envoyé un vocal, mais moi, NEXORA ONE, je ne comprends que le texte.\n\nPour les vocaux, va voir NEXORA OMNI V1 ici :\n👉 https://aither-pi.vercel.app"),
+            isMediaRedirect: true
+        });
+    }
+
     const messages = cleanMessages(req.body?.messages);
     if (!messages) {
         return res.status(400).json({ success: false, error: "Messages invalides." });
@@ -295,52 +364,26 @@ export default async function handler(req, res) {
     if (url && (url.includes("github") || url.includes("pastebin") || url.includes("gist") || url.includes("drive.google") || url.includes("paste") || url.includes("hastebin") || url.includes("replit") || url.includes("raw.githubusercontent"))) {
         const fetched = await fetchCodeFromUrl(url);
         if (fetched) {
-            const codeContext = "\\n\\n[CODE FROM LINK: " + url + "]\\nTotal: " + fetched.totalLines + " lines, " + fetched.totalChars + " chars." + (fetched.truncated ? " Showing first 30,000 chars, rest truncated for WhatsApp limit. Analyze structure and give improvements part by part." : "") + "\\n\\n```\\n" + fetched.preview + "\\n```";
+            const codeContext = "\n\n[CODE FROM LINK: " + url + "]\nTotal: " + fetched.totalLines + " lines, " + fetched.totalChars + " chars." + (fetched.truncated ? " Showing first 8,000 chars for WhatsApp limit. Analyze structure and give improvements part by part." : "") + "\n\n```\n" + fetched.preview + "\n```";
             messagesToSend[messagesToSend.length - 1] = {
                 role: "user",
                 content: lastUserText + codeContext
             };
         } else {
-            // Si le fetch a échoué, on le dit au modèle pour qu'il demande le BON lien, pas qu'il invente
             messagesToSend[messagesToSend.length - 1] = {
                 role: "user",
-                content: lastUserText + "\\n\\n[SYSTEM: Le fetch du lien a échoué. Le lien n'était pas un lien RAW. Demande à l'utilisateur de renvoyer le lien RAW : raw.githubusercontent.com/... ou pastebin.com/raw/... Ne dis pas que tu n'as pas le contenu, dis que le lien n'était pas RAW.]"
+                content: lastUserText + "\n\n[SYSTEM: Le fetch du lien a échoué. Le lien n'était pas un lien RAW. Demande à l'utilisateur de renvoyer le lien RAW : raw.githubusercontent.com/... ou pastebin.com/raw/... Ne dis pas que tu n'as pas le contenu, dis que le lien n'était pas RAW.]"
             };
         }
     }
 
     try {
-        const response = await fetch(GROQ_API_URL, {
-            method: "POST",
-            headers: {
-                "Authorization": "Bearer " + apiKey,
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                model: "openai/gpt-oss-20b",
-                messages: [
-                    { role: "system", content: SYSTEM_PROMPT },
-                    ...messagesToSend
-                ],
-                temperature: 0.7,
-                max_completion_tokens: 4096
-            })
-        });
-
-        const data = await response.json().catch(() => null);
-        if (!response.ok) {
-            console.error("[AITHER WHATSAPP GROQ]", response.status, data?.error?.message);
-            return res.status(502).json({ success: false, error: "Erreur interne." });
-        }
-
-        const reply = data?.choices?.[0]?.message?.content?.trim();
-        if (!reply) {
-            return res.status(502).json({ success: false, error: "Erreur interne." });
-        }
+        const { reply, model } = await callGroq(apiKey, messagesToSend);
 
         return res.status(200).json({
             success: true,
             reply: formatForWhatsApp(reply),
+            modelUsed: model,
             suspect: isSuspect,
             stats: {
                 whatsappToday: STATS.whatsappToday,
@@ -352,6 +395,13 @@ export default async function handler(req, res) {
 
     } catch (error) {
         console.error("[AITHER WHATSAPP]", error.message);
-        return res.status(500).json({ success: false, error: "Erreur interne." });
+        // AU LIEU DE 502 / ERREUR INTERNE, ON RENVOIE UN MESSAGE SYMPA
+        // Comme ca WhatsApp repond toujours, meme si Groq est a sec
+        return res.status(200).json({
+            success: true,
+            reply: formatForWhatsApp("Je suis un peu fatigué là, j'ai beaucoup parlé aujourd'hui 😅\n\nRéessaie dans 1-2 minutes, je serai de retour.\n\nEn attendant, tu peux tester mon frère **NEXORA OMNI V1** ici, lui il est encore dispo :\n👉 https://aither-pi.vercel.app"),
+            fallback: true,
+            error: error.message
+        });
     }
 }
