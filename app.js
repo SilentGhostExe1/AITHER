@@ -1,15 +1,17 @@
 
 /* =====================================================
-   AITHER — NEXORA ONE / NEXORA OMNI
+   AITHER — NEXORA ONE / NEXORA OMNI V1
    Application Engine
-   Version 1.5.0
+   Version 1.8.0
 
    Supabase Authentication
    Multi-Model Integration
+   Dynamic Model Welcome
    Supabase Storage Attachments
    Gemini Web Search Integration
    Source Rendering
    Settings & Subscription Integration
+   UI Compatibility & Request Protection
 ===================================================== */
 
 "use strict";
@@ -48,13 +50,22 @@ const AITHER = window.AITHER = Object.assign(
 
         user: null,
         profile: null,
-        session: null
+        session: null,
+
+        welcomeCache: {},
+        welcomeRequests: {},
+        welcomeRequestVersion: {}
     }
 );
 
 let appInitializedForUserId = null;
 let pendingUserId = null;
 let interfaceListenersInitialized = false;
+
+let conversations = [];
+let activeConversation = null;
+let recognition = null;
+let toastTimeout = null;
 
 
 /* =====================================================
@@ -81,12 +92,15 @@ const DOM = {
 
     welcomeScreen: document.getElementById("welcomeScreen"),
     welcomeUser: document.getElementById("welcomeUser"),
+    welcomeTitle: document.getElementById("welcomeTitle"),
     welcomeMessage: document.getElementById("welcomeMessage"),
+    suggestions: document.getElementById("suggestions"),
 
     chatScreen: document.getElementById("chatScreen"),
     messagesContainer: document.getElementById("messagesContainer"),
     messagesList: document.getElementById("messagesList"),
     typingIndicator: document.getElementById("typingIndicator"),
+    typingModelName: document.getElementById("typingModelName"),
 
     promptInput: document.getElementById("promptInput"),
     sendButton: document.getElementById("sendButton"),
@@ -121,22 +135,12 @@ const DOM = {
 
 
 /* =====================================================
-   3. APPLICATION DATA
-===================================================== */
-
-let conversations = [];
-let activeConversation = null;
-let recognition = null;
-let toastTimeout = null;
-
-
-/* =====================================================
-   4. UTILITIES
+   3. UTILITIES
 ===================================================== */
 
 function generateId() {
-    if (window.crypto && crypto.randomUUID) {
-        return crypto.randomUUID();
+    if (window.crypto?.randomUUID) {
+        return window.crypto.randomUUID();
     }
 
     return "chat_" + Date.now() + "_" +
@@ -159,9 +163,12 @@ function escapeHTML(value) {
 
 
 function showToast(message) {
-    if (!DOM.toastMessage || !DOM.toastText) return;
+    if (!DOM.toastMessage || !DOM.toastText) {
+        console.log("[AITHER]", message);
+        return;
+    }
 
-    DOM.toastText.textContent = message;
+    DOM.toastText.textContent = String(message);
     DOM.toastMessage.classList.remove("hidden");
 
     clearTimeout(toastTimeout);
@@ -198,6 +205,16 @@ function getProfile() {
 }
 
 
+function getUserPreferences() {
+    try {
+        return AITHER.Settings?.getPreferences?.() || {};
+    } catch (error) {
+        console.warn("[AITHER SETTINGS]", error);
+        return {};
+    }
+}
+
+
 function sanitizeFileName(name) {
     const cleaned = String(name || "attachment")
         .normalize("NFKD")
@@ -218,37 +235,77 @@ function isValidHttpUrl(value) {
             url.protocol === "https:" ||
             url.protocol === "http:"
         );
-
     } catch {
         return false;
     }
 }
 
 
+function safeClassToggle(element, className, enabled) {
+    if (element) {
+        element.classList.toggle(className, Boolean(enabled));
+    }
+}
+
+
 /* =====================================================
-   5. MODEL UTILITIES
+   4. MODEL UTILITIES
 ===================================================== */
 
 function getSelectedModelId() {
-    const selected = AITHER.selectedModel;
+    let selected = null;
 
-    if (
-        selected === "nexora-one" ||
-        selected === "nexora-omni"
-    ) {
-        return selected;
+    try {
+        selected =
+            AITHER.ModelSelector?.getSelectedModel?.() ||
+            null;
+
+        if (selected && typeof selected === "object") {
+            selected =
+                selected.modelId ||
+                selected.id ||
+                selected.value ||
+                null;
+        }
+    } catch (error) {
+        console.warn("[AITHER MODEL SELECTOR]", error);
     }
 
-    return "nexora-one";
+    if (
+        selected !== "nexora-one" &&
+        selected !== "nexora-omni"
+    ) {
+        try {
+            selected = localStorage.getItem("aither_selected_model");
+        } catch {
+            selected = null;
+        }
+    }
+
+    if (
+        selected !== "nexora-one" &&
+        selected !== "nexora-omni"
+    ) {
+        selected = AITHER.selectedModel;
+    }
+
+    if (
+        selected !== "nexora-one" &&
+        selected !== "nexora-omni"
+    ) {
+        selected = "nexora-one";
+    }
+
+    AITHER.selectedModel = selected;
+
+    return selected;
 }
 
 
 function getModelName(modelId) {
-    if (modelId === "nexora-omni") {
-        return "NEXORA OMNI";
-    }
-
-    return "NEXORA ONE";
+    return modelId === "nexora-omni"
+        ? "NEXORA OMNI V1"
+        : "NEXORA ONE";
 }
 
 
@@ -279,7 +336,7 @@ function syncModelCapabilities() {
 
         DOM.webSearchButton.title = omni
             ? "Activer ou désactiver la recherche Web"
-            : "La recherche Web est disponible avec NEXORA OMNI";
+            : "La recherche Web est disponible avec NEXORA OMNI V1";
     }
 
     if (DOM.attachmentButton) {
@@ -287,7 +344,7 @@ function syncModelCapabilities() {
 
         DOM.attachmentButton.title = omni
             ? "Ajouter des fichiers"
-            : "Les pièces jointes sont disponibles avec NEXORA OMNI";
+            : "Les pièces jointes sont disponibles avec NEXORA OMNI V1";
     }
 
     updateSendButton();
@@ -295,7 +352,7 @@ function syncModelCapabilities() {
 
 
 /* =====================================================
-   6. PROFILE
+   5. PROFILE
 ===================================================== */
 
 function initializeProfile() {
@@ -334,7 +391,7 @@ function initializeProfile() {
 
 
 /* =====================================================
-   7. USER-SPECIFIC LOCAL STORAGE
+   6. USER-SPECIFIC LOCAL STORAGE
 ===================================================== */
 
 function configureUserStorage(userId) {
@@ -348,12 +405,8 @@ function configureUserStorage(userId) {
         "aither_active_conversation_v1_" + userId;
 
     try {
-        const existingHistory =
-            localStorage.getItem(userConversationsKey);
-
-        if (existingHistory === null) {
-            const oldHistory =
-                localStorage.getItem(oldConversationsKey);
+        if (localStorage.getItem(userConversationsKey) === null) {
+            const oldHistory = localStorage.getItem(oldConversationsKey);
 
             if (oldHistory !== null) {
                 localStorage.setItem(
@@ -363,33 +416,21 @@ function configureUserStorage(userId) {
             }
         }
 
-        const existingActive =
-            localStorage.getItem(userActiveKey);
-
-        if (existingActive === null) {
-            const oldActive =
-                localStorage.getItem(oldActiveKey);
+        if (localStorage.getItem(userActiveKey) === null) {
+            const oldActive = localStorage.getItem(oldActiveKey);
 
             if (oldActive !== null) {
-                localStorage.setItem(
-                    userActiveKey,
-                    oldActive
-                );
+                localStorage.setItem(userActiveKey, oldActive);
             }
         }
-
     } catch (error) {
-        console.error("History migration error:", error);
+        console.error("[AITHER STORAGE MIGRATION]", error);
     }
 
     AITHER.storage.conversations = userConversationsKey;
     AITHER.storage.activeConversation = userActiveKey;
 }
 
-
-/* =====================================================
-   8. LOCAL HISTORY
-===================================================== */
 
 function loadConversations() {
     try {
@@ -406,9 +447,8 @@ function loadConversations() {
                 Array.isArray(item.messages)
             )
             : [];
-
     } catch (error) {
-        console.error("History loading error:", error);
+        console.error("[AITHER HISTORY LOAD]", error);
         conversations = [];
     }
 }
@@ -420,9 +460,8 @@ function saveConversations() {
             AITHER.storage.conversations,
             JSON.stringify(conversations)
         );
-
     } catch (error) {
-        console.error("History saving error:", error);
+        console.error("[AITHER HISTORY SAVE]", error);
         showToast("Impossible de sauvegarder l'historique.");
     }
 }
@@ -434,7 +473,7 @@ function getConversationById(id) {
 
 
 /* =====================================================
-   9. CREATE CONVERSATION
+   7. CREATE / OPEN / DELETE CONVERSATIONS
 ===================================================== */
 
 function createConversation() {
@@ -451,10 +490,14 @@ function createConversation() {
     activeConversation = conversation;
     AITHER.activeConversationId = conversation.id;
 
-    localStorage.setItem(
-        AITHER.storage.activeConversation,
-        conversation.id
-    );
+    try {
+        localStorage.setItem(
+            AITHER.storage.activeConversation,
+            conversation.id
+        );
+    } catch (error) {
+        console.error("[AITHER ACTIVE CONVERSATION]", error);
+    }
 
     saveConversations();
     renderHistory();
@@ -464,14 +507,17 @@ function createConversation() {
 
 
 function startNewChat() {
+    AITHER.attachments = [];
+
+    if (DOM.fileInput) {
+        DOM.fileInput.value = "";
+    }
+
+    renderAttachments();
     showWelcomeScreen();
     closeSidebar();
 }
 
-
-/* =====================================================
-   10. LOAD CONVERSATION
-===================================================== */
 
 function openConversation(id) {
     const conversation = getConversationById(id);
@@ -481,29 +527,31 @@ function openConversation(id) {
     activeConversation = conversation;
     AITHER.activeConversationId = id;
 
-    localStorage.setItem(
-        AITHER.storage.activeConversation,
-        id
-    );
+    try {
+        localStorage.setItem(
+            AITHER.storage.activeConversation,
+            id
+        );
+    } catch (error) {
+        console.error("[AITHER ACTIVE CONVERSATION]", error);
+    }
 
-    DOM.welcomeScreen.classList.add("hidden");
-    DOM.chatScreen.classList.remove("hidden");
+    safeClassToggle(DOM.welcomeScreen, "hidden", true);
+    safeClassToggle(DOM.chatScreen, "hidden", false);
 
-    DOM.messagesList.innerHTML = "";
+    if (DOM.messagesList) {
+        DOM.messagesList.innerHTML = "";
 
-    conversation.messages.forEach(message => {
-        renderMessage(message, false);
-    });
+        conversation.messages.forEach(message => {
+            renderMessage(message, false);
+        });
+    }
 
     renderHistory();
     closeSidebar();
     scrollToBottom();
 }
 
-
-/* =====================================================
-   11. DELETE CONVERSATION
-===================================================== */
 
 function deleteConversation(id) {
     const index = conversations.findIndex(
@@ -513,7 +561,6 @@ function deleteConversation(id) {
     if (index === -1) return;
 
     conversations.splice(index, 1);
-
     saveConversations();
 
     if (activeConversation?.id === id) {
@@ -526,25 +573,31 @@ function deleteConversation(id) {
 
 
 /* =====================================================
-   12. RENDER HISTORY
+   8. RENDER HISTORY
 ===================================================== */
 
 function renderHistory() {
-    if (!DOM.historyList || !DOM.historyEmpty) return;
+    if (!DOM.historyList) return;
 
     DOM.historyList.innerHTML = "";
 
     if (conversations.length === 0) {
-        DOM.historyEmpty.classList.remove("hidden");
-        DOM.historyList.appendChild(DOM.historyEmpty);
+        if (DOM.historyEmpty) {
+            DOM.historyEmpty.classList.remove("hidden");
+            DOM.historyList.appendChild(DOM.historyEmpty);
+        }
+
         return;
     }
 
-    DOM.historyEmpty.classList.add("hidden");
+    if (DOM.historyEmpty) {
+        DOM.historyEmpty.classList.add("hidden");
+    }
 
     conversations.forEach(conversation => {
         const button = document.createElement("button");
 
+        button.type = "button";
         button.className = "history-item";
 
         if (activeConversation?.id === conversation.id) {
@@ -552,7 +605,7 @@ function renderHistory() {
         }
 
         button.innerHTML = `
-            <svg viewBox="0 0 24 24" fill="none">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M20 11.5A8.5 8.5 0 0 1 7.5 19L3 20L4.5 15.5A8.5 8.5 0 1 1 20 11.5Z"
                     stroke="currentColor"
                     stroke-width="1.5"
@@ -582,44 +635,303 @@ function renderHistory() {
 
 
 /* =====================================================
-   13. WELCOME SCREEN
+   9. DYNAMIC MODEL WELCOME
 ===================================================== */
 
-function showWelcomeScreen() {
-    activeConversation = null;
+function renderWelcomeSuggestions(suggestions) {
+    if (!DOM.suggestions) return;
 
-    AITHER.activeConversationId = null;
+    DOM.suggestions.innerHTML = "";
 
-    localStorage.removeItem(
-        AITHER.storage.activeConversation
+    const preferences = getUserPreferences();
+
+    if (preferences.suggestions === false) {
+        DOM.suggestions.classList.add("hidden");
+        return;
+    }
+
+    DOM.suggestions.classList.remove("hidden");
+
+    if (!Array.isArray(suggestions)) return;
+
+    suggestions
+        .filter(item => typeof item === "string" && item.trim())
+        .slice(0, 4)
+        .forEach(prompt => {
+            const button = document.createElement("button");
+
+            button.type = "button";
+            button.className = "suggestion-card";
+            button.dataset.prompt = prompt;
+            button.textContent = prompt;
+
+            button.addEventListener("click", () => {
+                if (!DOM.promptInput) return;
+
+                DOM.promptInput.value = prompt;
+                autoResizeInput();
+                DOM.promptInput.focus();
+            });
+
+            DOM.suggestions.appendChild(button);
+        });
+}
+
+
+async function requestWelcomeContent(modelId, forceRefresh = false) {
+    if (!AITHER.user?.id) return null;
+
+    if (
+        modelId !== "nexora-one" &&
+        modelId !== "nexora-omni"
+    ) {
+        return null;
+    }
+
+    const userId = AITHER.user.id;
+    const cacheKey = userId + ":" + modelId;
+
+    if (!forceRefresh && AITHER.welcomeCache[cacheKey]) {
+        if (getSelectedModelId() === modelId) {
+            applyWelcomeContent(AITHER.welcomeCache[cacheKey]);
+        }
+
+        return AITHER.welcomeCache[cacheKey];
+    }
+
+    if (AITHER.welcomeRequests[cacheKey]) {
+        if (!forceRefresh) {
+            return AITHER.welcomeRequests[cacheKey];
+        }
+
+        AITHER.welcomeRequestVersion[cacheKey] =
+            (AITHER.welcomeRequestVersion[cacheKey] || 0) + 1;
+    }
+
+    const requestVersion =
+        (AITHER.welcomeRequestVersion[cacheKey] || 0) + 1;
+
+    AITHER.welcomeRequestVersion[cacheKey] = requestVersion;
+
+    const client = getSupabaseClient();
+
+    if (!client) return null;
+
+    const previousMessage =
+        DOM.welcomeMessage?.textContent || "";
+
+    if (
+        getSelectedModelId() === modelId &&
+        DOM.welcomeMessage
+    ) {
+        DOM.welcomeMessage.textContent =
+            "Préparation de votre espace...";
+    }
+
+    const request = (async () => {
+        try {
+            const { data: sessionData, error: sessionError } =
+                await client.auth.getSession();
+
+            if (
+                sessionError ||
+                !sessionData?.session?.access_token
+            ) {
+                throw new Error("Session indisponible.");
+            }
+
+            const response = await fetch(AITHER.api.chat, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization":
+                        "Bearer " + sessionData.session.access_token
+                },
+                credentials: "same-origin",
+                body: JSON.stringify({
+                    action: "welcome",
+                    modelId
+                })
+            });
+
+            let data;
+
+            try {
+                data = await response.json();
+            } catch {
+                throw new Error("Réponse du serveur invalide.");
+            }
+
+            if (!response.ok || data.success === false) {
+                throw new Error(
+                    data.error ||
+                    data.message ||
+                    "Impossible de charger l'accueil."
+                );
+            }
+
+            const welcome = data.welcome || data;
+
+            const welcomeMessage =
+                welcome.welcomeMessage ||
+                welcome.message ||
+                welcome.greeting ||
+                welcome.welcome ||
+                "";
+
+            const suggestions =
+                welcome.suggestions ||
+                welcome.prompts ||
+                [];
+
+            if (
+                typeof welcomeMessage !== "string" ||
+                !welcomeMessage.trim()
+            ) {
+                throw new Error("Message d'accueil manquant.");
+            }
+
+            const result = {
+                welcomeMessage: welcomeMessage.trim(),
+                suggestions: Array.isArray(suggestions)
+                    ? suggestions
+                        .filter(item =>
+                            typeof item === "string" && item.trim()
+                        )
+                        .slice(0, 4)
+                    : []
+            };
+
+            if (
+                AITHER.user?.id !== userId ||
+                AITHER.welcomeRequestVersion[cacheKey] !== requestVersion
+            ) {
+                return null;
+            }
+
+            AITHER.welcomeCache[cacheKey] = result;
+
+            if (
+                getSelectedModelId() === modelId &&
+                DOM.welcomeScreen &&
+                !DOM.welcomeScreen.classList.contains("hidden")
+            ) {
+                applyWelcomeContent(result);
+            }
+
+            return result;
+
+        } catch (error) {
+            console.error("[AITHER WELCOME]", error);
+
+            if (
+                AITHER.user?.id === userId &&
+                AITHER.welcomeRequestVersion[cacheKey] === requestVersion &&
+                getSelectedModelId() === modelId &&
+                DOM.welcomeMessage
+            ) {
+                DOM.welcomeMessage.textContent =
+                    previousMessage &&
+                    previousMessage !== "Préparation de votre espace..."
+                        ? previousMessage
+                        : "Comment puis-je vous aider aujourd'hui ?";
+            }
+
+            return null;
+
+        } finally {
+            if (
+                AITHER.welcomeRequestVersion[cacheKey] === requestVersion
+            ) {
+                delete AITHER.welcomeRequests[cacheKey];
+            }
+        }
+    })();
+
+    AITHER.welcomeRequests[cacheKey] = request;
+
+    return request;
+}
+
+
+function applyWelcomeContent(content) {
+    if (!content) return;
+
+    if (DOM.welcomeMessage) {
+        DOM.welcomeMessage.textContent =
+            content.welcomeMessage || "";
+    }
+
+    renderWelcomeSuggestions(content.suggestions);
+}
+
+
+function refreshWelcomeForSelectedModel(forceRefresh = false) {
+    if (
+        !DOM.welcomeScreen ||
+        DOM.welcomeScreen.classList.contains("hidden")
+    ) {
+        return;
+    }
+
+    requestWelcomeContent(
+        getSelectedModelId(),
+        forceRefresh
     );
-
-    DOM.welcomeScreen.classList.remove("hidden");
-    DOM.chatScreen.classList.add("hidden");
-
-    DOM.messagesList.innerHTML = "";
-    DOM.typingIndicator.classList.add("hidden");
-
-    DOM.promptInput.value = "";
-    DOM.promptInput.style.height = "auto";
-
-    AITHER.attachments = [];
-
-    renderAttachments();
-    updateSendButton();
-
-    renderHistory();
-
-    DOM.promptInput.focus();
 }
 
 
 /* =====================================================
-   14. MESSAGE TITLE
+   10. WELCOME SCREEN
+===================================================== */
+
+function showWelcomeScreen() {
+    activeConversation = null;
+    AITHER.activeConversationId = null;
+
+    try {
+        localStorage.removeItem(
+            AITHER.storage.activeConversation
+        );
+    } catch (error) {
+        console.warn("[AITHER STORAGE]", error);
+    }
+
+    safeClassToggle(DOM.welcomeScreen, "hidden", false);
+    safeClassToggle(DOM.chatScreen, "hidden", true);
+    safeClassToggle(DOM.typingIndicator, "hidden", true);
+
+    if (DOM.messagesList) {
+        DOM.messagesList.innerHTML = "";
+    }
+
+    if (DOM.promptInput) {
+        DOM.promptInput.value = "";
+        DOM.promptInput.style.height = "auto";
+    }
+
+    AITHER.attachments = [];
+
+    if (DOM.fileInput) {
+        DOM.fileInput.value = "";
+    }
+
+    renderAttachments();
+    updateSendButton();
+    renderHistory();
+
+    DOM.promptInput?.focus();
+
+    requestWelcomeContent(getSelectedModelId());
+}
+
+
+/* =====================================================
+   11. MESSAGE TITLE
 ===================================================== */
 
 function updateConversationTitle(conversation) {
-    if (conversation.title !== "Nouvelle conversation") {
+    if (!conversation || conversation.title !== "Nouvelle conversation") {
         return;
     }
 
@@ -629,7 +941,7 @@ function updateConversationTitle(conversation) {
 
     if (!firstUserMessage) return;
 
-    conversation.title = firstUserMessage.content
+    conversation.title = String(firstUserMessage.content || "")
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 48) || "Fichiers joints";
@@ -642,7 +954,7 @@ function updateConversationTitle(conversation) {
 
 
 /* =====================================================
-   15. MARKDOWN RENDERING
+   12. MARKDOWN RENDERING
 ===================================================== */
 
 function renderMarkdown(text) {
@@ -702,7 +1014,7 @@ function renderMarkdown(text) {
 
 
 /* =====================================================
-   16. RENDER ATTACHMENT LABELS IN MESSAGES
+   13. RENDER MESSAGE ATTACHMENTS
 ===================================================== */
 
 function renderMessageAttachments(wrapper, attachments) {
@@ -729,7 +1041,7 @@ function renderMessageAttachments(wrapper, attachments) {
 
 
 /* =====================================================
-   17. RENDER WEB SOURCES
+   14. WEB SOURCES
 ===================================================== */
 
 function normalizeGroundingSources(metadata) {
@@ -750,11 +1062,9 @@ function normalizeGroundingSources(metadata) {
             return;
         }
 
-        const exists = sources.some(
-            source => source.url === web.uri
-        );
-
-        if (exists) return;
+        if (sources.some(source => source.url === web.uri)) {
+            return;
+        }
 
         sources.push({
             title: String(web.title || "Source Web"),
@@ -801,10 +1111,12 @@ function renderMessageSources(wrapper, sources) {
 
 
 /* =====================================================
-   18. RENDER MESSAGE
+   15. RENDER MESSAGE
 ===================================================== */
 
 function renderMessage(message, animate = true) {
+    if (!DOM.messagesList || !message) return null;
+
     const isUser = message.role === "user";
 
     const wrapper = document.createElement("article");
@@ -848,23 +1160,16 @@ function renderMessage(message, animate = true) {
     wrapper.appendChild(content);
 
     if (isUser) {
-        renderMessageAttachments(
-            wrapper,
-            message.attachments
-        );
-    }
-
-    if (!isUser) {
-        renderMessageSources(
-            wrapper,
-            message.sources
-        );
+        renderMessageAttachments(wrapper, message.attachments);
+    } else {
+        renderMessageSources(wrapper, message.sources);
 
         const actions = document.createElement("div");
         actions.className = "message-actions";
 
         actions.innerHTML = `
             <button class="message-action copy-message"
+                    type="button"
                     title="Copier la réponse"
                     aria-label="Copier">
                 <svg viewBox="0 0 24 24" fill="none">
@@ -876,17 +1181,22 @@ function renderMessage(message, animate = true) {
             </button>
         `;
 
-        actions.querySelector(".copy-message").addEventListener(
+        actions.querySelector(".copy-message")?.addEventListener(
             "click",
-            () => {
-                if (!navigator.clipboard) {
-                    showToast("Copie indisponible.");
-                    return;
-                }
+            async () => {
+                try {
+                    if (!navigator.clipboard?.writeText) {
+                        throw new Error("Copie indisponible.");
+                    }
 
-                navigator.clipboard.writeText(message.content || "")
-                    .then(() => showToast("Réponse copiée."))
-                    .catch(() => showToast("Copie indisponible."));
+                    await navigator.clipboard.writeText(
+                        String(message.content || "")
+                    );
+
+                    showToast("Réponse copiée.");
+                } catch {
+                    showToast("Copie indisponible.");
+                }
             }
         );
 
@@ -904,15 +1214,10 @@ function renderMessage(message, animate = true) {
 
 
 /* =====================================================
-   19. ADD MESSAGE
+   16. ADD MESSAGE
 ===================================================== */
 
-function addMessage(
-    role,
-    content,
-    modelId = null,
-    options = {}
-) {
+function addMessage(role, content, modelId = null, options = {}) {
     if (!activeConversation) {
         throw new Error("Aucune conversation active.");
     }
@@ -920,7 +1225,7 @@ function addMessage(
     const message = {
         id: generateId(),
         role,
-        content,
+        content: String(content ?? ""),
         createdAt: Date.now()
     };
 
@@ -956,11 +1261,13 @@ function addMessage(
 
 
 /* =====================================================
-   20. SCROLL
+   17. SCROLL & LOADING
 ===================================================== */
 
 function scrollToBottom() {
     requestAnimationFrame(() => {
+        if (!DOM.chatScreen) return;
+
         DOM.chatScreen.scrollTo({
             top: DOM.chatScreen.scrollHeight,
             behavior: "smooth"
@@ -969,18 +1276,22 @@ function scrollToBottom() {
 }
 
 
-/* =====================================================
-   21. TYPING INDICATOR
-===================================================== */
-
 function setLoading(value) {
-    AITHER.isLoading = value;
+    AITHER.isLoading = Boolean(value);
 
-    DOM.typingIndicator.classList.toggle("hidden", !value);
+    safeClassToggle(
+        DOM.typingIndicator,
+        "hidden",
+        !AITHER.isLoading
+    );
+
+    if (DOM.typingModelName && AITHER.isLoading) {
+        DOM.typingModelName.textContent = getCurrentModelName();
+    }
 
     updateSendButton();
 
-    if (value) {
+    if (AITHER.isLoading) {
         scrollToBottom();
     }
 }
@@ -995,8 +1306,7 @@ function updateSendButton() {
     const canSendAttachments =
         isOmniSelected() && hasAttachments;
 
-    const canSend =
-        hasText || canSendAttachments;
+    const canSend = hasText || canSendAttachments;
 
     DOM.sendButton.disabled =
         !canSend || AITHER.isLoading;
@@ -1004,11 +1314,14 @@ function updateSendButton() {
 
 
 /* =====================================================
-   22. MODEL SELECTION
+   18. MODEL SELECTION
 ===================================================== */
 
 window.addEventListener("aither:model-change", event => {
-    const modelId = event.detail?.modelId;
+    const modelId =
+        event.detail?.modelId ||
+        event.detail?.id ||
+        event.detail;
 
     if (
         modelId !== "nexora-one" &&
@@ -1026,19 +1339,23 @@ window.addEventListener("aither:model-change", event => {
 
     if (modelId === "nexora-one" && AITHER.attachments.length > 0) {
         showToast(
-            "Les fichiers sélectionnés nécessitent NEXORA OMNI."
+            "Les fichiers sélectionnés nécessitent NEXORA OMNI V1."
         );
     }
 
-    console.log(
-        "Modèle AITHER sélectionné :",
-        modelId
-    );
+    if (
+        DOM.welcomeScreen &&
+        !DOM.welcomeScreen.classList.contains("hidden")
+    ) {
+        requestWelcomeContent(modelId);
+    }
+
+    console.log("Modèle AITHER sélectionné :", modelId);
 });
 
 
 /* =====================================================
-   23. SUPABASE STORAGE UPLOAD
+   19. ATTACHMENT VALIDATION
 ===================================================== */
 
 function validateAttachment(file) {
@@ -1104,6 +1421,10 @@ function validateAttachment(file) {
 }
 
 
+/* =====================================================
+   20. SUPABASE STORAGE UPLOAD
+===================================================== */
+
 async function uploadAttachments(files, conversationId) {
     const client = getSupabaseClient();
 
@@ -1117,7 +1438,7 @@ async function uploadAttachments(files, conversationId) {
 
     if (!isOmniSelected()) {
         throw new Error(
-            "Les pièces jointes sont réservées à NEXORA OMNI."
+            "Les pièces jointes sont réservées à NEXORA OMNI V1."
         );
     }
 
@@ -1134,11 +1455,9 @@ async function uploadAttachments(files, conversationId) {
     try {
         for (const file of files) {
             const mimeType = validateAttachment(file);
-
             const safeName = sanitizeFileName(file.name);
 
-            const uniqueName =
-                generateId() + "-" + safeName;
+            const uniqueName = generateId() + "-" + safeName;
 
             const path =
                 AITHER.user.id +
@@ -1175,13 +1494,10 @@ async function uploadAttachments(files, conversationId) {
 
     } catch (error) {
         if (uploaded.length > 0) {
-            const paths = uploaded.map(file => file.path);
-
             try {
                 await client.storage
                     .from(AITHER.storage.bucket)
-                    .remove(paths);
-
+                    .remove(uploaded.map(file => file.path));
             } catch (cleanupError) {
                 console.error(
                     "[AITHER STORAGE CLEANUP]",
@@ -1196,7 +1512,7 @@ async function uploadAttachments(files, conversationId) {
 
 
 /* =====================================================
-   24. AUTHENTICATED AI BACKEND REQUEST
+   21. AUTHENTICATED AI BACKEND REQUEST
 ===================================================== */
 
 async function requestAIResponse(
@@ -1230,14 +1546,11 @@ async function requestAIResponse(
 
     const response = await fetch(AITHER.api.chat, {
         method: "POST",
-
         headers: {
             "Content-Type": "application/json",
             "Authorization": "Bearer " + accessToken
         },
-
         credentials: "same-origin",
-
         body: JSON.stringify({
             conversationId: conversation.id,
             modelId,
@@ -1256,8 +1569,7 @@ async function requestAIResponse(
 
     try {
         data = await response.json();
-
-    } catch (error) {
+    } catch {
         throw new Error(
             "Le serveur a renvoyé une réponse invalide."
         );
@@ -1308,11 +1620,13 @@ async function requestAIResponse(
 
 
 /* =====================================================
-   25. SEND MESSAGE
+   22. SEND MESSAGE
 ===================================================== */
 
 async function sendMessage() {
     if (AITHER.isLoading) return;
+
+    if (!DOM.promptInput) return;
 
     const text = DOM.promptInput.value.trim();
     const selectedModelId = getSelectedModelId();
@@ -1332,9 +1646,12 @@ async function sendMessage() {
         return;
     }
 
-    if (selectedFiles.length > 0 && selectedModelId !== "nexora-omni") {
+    if (
+        selectedFiles.length > 0 &&
+        selectedModelId !== "nexora-omni"
+    ) {
         showToast(
-            "Les pièces jointes sont disponibles uniquement avec NEXORA OMNI."
+            "Les pièces jointes sont disponibles uniquement avec NEXORA OMNI V1."
         );
         return;
     }
@@ -1348,13 +1665,10 @@ async function sendMessage() {
         createConversation();
     }
 
-    DOM.welcomeScreen.classList.add("hidden");
-    DOM.chatScreen.classList.remove("hidden");
+    const conversation = activeConversation;
 
-    DOM.promptInput.value = "";
-    DOM.promptInput.style.height = "auto";
-
-    updateSendButton();
+    safeClassToggle(DOM.welcomeScreen, "hidden", true);
+    safeClassToggle(DOM.chatScreen, "hidden", false);
 
     setLoading(true);
 
@@ -1366,7 +1680,7 @@ async function sendMessage() {
 
             uploadedAttachments = await uploadAttachments(
                 selectedFiles,
-                activeConversation.id
+                conversation.id
             );
         }
 
@@ -1386,8 +1700,11 @@ async function sendMessage() {
             }
         );
 
+        DOM.promptInput.value = "";
+        DOM.promptInput.style.height = "auto";
+
         const result = await requestAIResponse(
-            activeConversation,
+            conversation,
             selectedModelId,
             uploadedAttachments
         );
@@ -1400,20 +1717,19 @@ async function sendMessage() {
             "assistant",
             result.reply,
             selectedModelId,
-            {
-                sources
-            }
+            { sources }
         );
 
         AITHER.attachments = [];
 
+        if (DOM.fileInput) {
+            DOM.fileInput.value = "";
+        }
+
         renderAttachments();
 
         if (sources.length > 0) {
-            console.log(
-                "[AITHER WEB SEARCH SOURCES]",
-                sources
-            );
+            console.log("[AITHER WEB SEARCH SOURCES]", sources);
         }
 
     } catch (error) {
@@ -1438,11 +1754,14 @@ async function sendMessage() {
 
 
 /* =====================================================
-   26. ATTACHMENTS PREVIEW
+   23. ATTACHMENTS PREVIEW
 ===================================================== */
 
 function renderAttachments() {
-    if (!DOM.attachmentPreview) return;
+    if (!DOM.attachmentPreview) {
+        updateSendButton();
+        return;
+    }
 
     DOM.attachmentPreview.innerHTML = "";
 
@@ -1462,6 +1781,7 @@ function renderAttachments() {
         name.textContent = file.name;
 
         const remove = document.createElement("button");
+        remove.type = "button";
         remove.className = "attachment-remove";
         remove.textContent = "×";
         remove.setAttribute("aria-label", "Retirer " + file.name);
@@ -1482,7 +1802,7 @@ function renderAttachments() {
 
 
 /* =====================================================
-   27. INITIALIZE ATTACHMENTS
+   24. INITIALIZE ATTACHMENTS
 ===================================================== */
 
 function initializeAttachments() {
@@ -1512,7 +1832,7 @@ function initializeAttachments() {
     DOM.attachmentButton.addEventListener("click", () => {
         if (!isOmniSelected()) {
             showToast(
-                "Les pièces jointes nécessitent NEXORA OMNI."
+                "Les pièces jointes nécessitent NEXORA OMNI V1."
             );
             return;
         }
@@ -1525,7 +1845,7 @@ function initializeAttachments() {
 
         if (!isOmniSelected()) {
             showToast(
-                "Les pièces jointes nécessitent NEXORA OMNI."
+                "Les pièces jointes nécessitent NEXORA OMNI V1."
             );
 
             DOM.fileInput.value = "";
@@ -1548,10 +1868,9 @@ function initializeAttachments() {
                         existing.lastModified === file.lastModified
                 );
 
-                if (duplicate) return;
-
-                AITHER.attachments.push(file);
-
+                if (!duplicate) {
+                    AITHER.attachments.push(file);
+                }
             } catch (error) {
                 showToast(error.message);
             }
@@ -1564,7 +1883,7 @@ function initializeAttachments() {
 
 
 /* =====================================================
-   28. WEB SEARCH CONTROL
+   25. WEB SEARCH CONTROL
 ===================================================== */
 
 function initializeWebSearch() {
@@ -1573,7 +1892,7 @@ function initializeWebSearch() {
     DOM.webSearchButton.addEventListener("click", () => {
         if (!isOmniSelected()) {
             showToast(
-                "La recherche Web est réservée à NEXORA OMNI."
+                "La recherche Web est réservée à NEXORA OMNI V1."
             );
             return;
         }
@@ -1587,7 +1906,7 @@ function initializeWebSearch() {
 
         showToast(
             AITHER.webSearchEnabled
-                ? "Recherche Web activée pour NEXORA OMNI."
+                ? "Recherche Web activée."
                 : "Recherche Web désactivée."
         );
     });
@@ -1597,7 +1916,7 @@ function initializeWebSearch() {
 
 
 /* =====================================================
-   29. VOICE INPUT
+   26. VOICE INPUT
 ===================================================== */
 
 function initializeVoiceInput() {
@@ -1632,10 +1951,11 @@ function initializeVoiceInput() {
             transcript += event.results[i][0].transcript;
         }
 
-        DOM.promptInput.value = transcript;
-
-        autoResizeInput();
-        updateSendButton();
+        if (DOM.promptInput) {
+            DOM.promptInput.value = transcript;
+            autoResizeInput();
+            updateSendButton();
+        }
     };
 
     recognition.onerror = () => {
@@ -1643,15 +1963,14 @@ function initializeVoiceInput() {
     };
 
     recognition.onend = () => {
-        DOM.microphoneButton.classList.remove("active");
+        DOM.microphoneButton?.classList.remove("active");
     };
 
     DOM.microphoneButton.addEventListener("click", () => {
         try {
             recognition.start();
             DOM.microphoneButton.classList.add("active");
-
-        } catch (error) {
+        } catch {
             showToast("La dictée vocale est déjà active.");
         }
     });
@@ -1659,10 +1978,12 @@ function initializeVoiceInput() {
 
 
 /* =====================================================
-   30. INPUT RESIZE
+   27. INPUT & KEYBOARD
 ===================================================== */
 
 function autoResizeInput() {
+    if (!DOM.promptInput) return;
+
     DOM.promptInput.style.height = "auto";
 
     DOM.promptInput.style.height =
@@ -1673,13 +1994,21 @@ function autoResizeInput() {
 
 
 function initializeInput() {
+    if (!DOM.promptInput || !DOM.sendButton) return;
+
     DOM.promptInput.addEventListener("input", autoResizeInput);
 
     DOM.promptInput.addEventListener("keydown", event => {
+        const preferences = getUserPreferences();
+
+        const enterToSend =
+            preferences.enterToSend !== false;
+
         if (
             event.key === "Enter" &&
             !event.shiftKey &&
-            !event.isComposing
+            !event.isComposing &&
+            enterToSend
         ) {
             event.preventDefault();
             sendMessage();
@@ -1691,73 +2020,77 @@ function initializeInput() {
 
 
 /* =====================================================
-   31. SUGGESTIONS
+   28. SUGGESTIONS
 ===================================================== */
 
 function initializeSuggestions() {
-    document.querySelectorAll(".suggestion-card").forEach(button => {
-        button.addEventListener("click", () => {
-            const prompt = button.dataset.prompt;
+    if (!DOM.suggestions) return;
 
-            if (!prompt) return;
+    DOM.suggestions.addEventListener("click", event => {
+        const button = event.target.closest(".suggestion-card");
 
-            DOM.promptInput.value = prompt;
+        if (!button) return;
 
-            autoResizeInput();
-            DOM.promptInput.focus();
-        });
+        const prompt = button.dataset.prompt;
+
+        if (!prompt || !DOM.promptInput) return;
+
+        DOM.promptInput.value = prompt;
+
+        autoResizeInput();
+        DOM.promptInput.focus();
     });
 }
 
 
 /* =====================================================
-   32. SIDEBAR
+   29. SIDEBAR
 ===================================================== */
 
 function openSidebar() {
-    DOM.sidebar.classList.add("open");
-    DOM.sidebarOverlay.classList.add("visible");
+    DOM.sidebar?.classList.add("open");
+    DOM.sidebarOverlay?.classList.add("visible");
 }
 
 
 function closeSidebar() {
-    DOM.sidebar.classList.remove("open");
-    DOM.sidebarOverlay.classList.remove("visible");
+    DOM.sidebar?.classList.remove("open");
+    DOM.sidebarOverlay?.classList.remove("visible");
 }
 
 
 function initializeSidebar() {
-    DOM.sidebarOpen.addEventListener("click", openSidebar);
-    DOM.sidebarClose.addEventListener("click", closeSidebar);
-    DOM.sidebarOverlay.addEventListener("click", closeSidebar);
+    DOM.sidebarOpen?.addEventListener("click", openSidebar);
+    DOM.sidebarClose?.addEventListener("click", closeSidebar);
+    DOM.sidebarOverlay?.addEventListener("click", closeSidebar);
 }
 
 
 /* =====================================================
-   33. NEW CHAT
+   30. NEW CHAT
 ===================================================== */
 
 function initializeNewChat() {
-    DOM.newChatButton.addEventListener("click", startNewChat);
-    DOM.newChatTopButton.addEventListener("click", startNewChat);
+    DOM.newChatButton?.addEventListener("click", startNewChat);
+    DOM.newChatTopButton?.addEventListener("click", startNewChat);
 }
 
 
 /* =====================================================
-   34. PROFILE MENU
+   31. PROFILE MENU
 ===================================================== */
 
 function initializeProfileMenu() {
-
-    DOM.profileButton.addEventListener("click", event => {
+    DOM.profileButton?.addEventListener("click", event => {
         event.stopPropagation();
 
-        DOM.profileMenu.classList.toggle("hidden");
+        DOM.profileMenu?.classList.toggle("hidden");
     });
-
 
     document.addEventListener("click", event => {
         if (
+            DOM.profileMenu &&
+            DOM.profileButton &&
             !DOM.profileMenu.contains(event.target) &&
             !DOM.profileButton.contains(event.target)
         ) {
@@ -1765,19 +2098,16 @@ function initializeProfileMenu() {
         }
     });
 
-
-    DOM.helpButton.addEventListener("click", () => {
-        DOM.profileMenu.classList.add("hidden");
+    DOM.helpButton?.addEventListener("click", () => {
+        DOM.profileMenu?.classList.add("hidden");
 
         showToast(
             "Le centre d'assistance sera bientôt disponible."
         );
     });
 
-
-    DOM.logoutButton.addEventListener("click", async () => {
-
-        DOM.profileMenu.classList.add("hidden");
+    DOM.logoutButton?.addEventListener("click", async () => {
+        DOM.profileMenu?.classList.add("hidden");
 
         const auth = AITHER.Auth;
 
@@ -1799,7 +2129,6 @@ function initializeProfileMenu() {
 
         } catch (error) {
             console.error("[AITHER LOGOUT]", error);
-
             showToast("Impossible de vous déconnecter.");
 
         } finally {
@@ -1810,10 +2139,70 @@ function initializeProfileMenu() {
 
 
 /* =====================================================
-   35. SEARCH HISTORY
+   32. SETTINGS & SUBSCRIPTION INTEGRATION
+===================================================== */
+
+function initializeAccountActions() {
+    DOM.settingsButton?.addEventListener("click", () => {
+        DOM.profileMenu?.classList.add("hidden");
+
+        if (typeof AITHER.Settings?.open === "function") {
+            AITHER.Settings.open();
+        } else {
+            showToast("Les paramètres ne sont pas disponibles.");
+        }
+    });
+
+    DOM.accountButton?.addEventListener("click", () => {
+        DOM.profileMenu?.classList.add("hidden");
+
+        if (typeof AITHER.Settings?.open === "function") {
+            AITHER.Settings.open("account");
+        } else {
+            showToast("La gestion du compte n'est pas disponible.");
+        }
+    });
+
+    const openSubscription = () => {
+        DOM.profileMenu?.classList.add("hidden");
+
+        const subscription = AITHER.Subscription;
+
+        if (typeof subscription?.open === "function") {
+            subscription.open();
+        } else if (typeof subscription?.show === "function") {
+            subscription.show();
+        } else {
+            showToast("Les abonnements ne sont pas disponibles.");
+        }
+    };
+
+    DOM.subscriptionButton?.addEventListener(
+        "click",
+        openSubscription
+    );
+
+    DOM.upgradeButton?.addEventListener(
+        "click",
+        openSubscription
+    );
+}
+
+
+/* =====================================================
+   33. SEARCH HISTORY
 ===================================================== */
 
 function initializeHistorySearch() {
+    if (
+        !DOM.searchHistoryButton ||
+        !DOM.searchModal ||
+        !DOM.historySearchInput ||
+        !DOM.searchResults
+    ) {
+        return;
+    }
+
     DOM.searchHistoryButton.addEventListener("click", () => {
         DOM.searchModal.classList.remove("hidden");
 
@@ -1825,7 +2214,7 @@ function initializeHistorySearch() {
         closeSidebar();
     });
 
-    DOM.closeSearchModal.addEventListener("click", () => {
+    DOM.closeSearchModal?.addEventListener("click", () => {
         DOM.searchModal.classList.add("hidden");
     });
 
@@ -1845,12 +2234,12 @@ function initializeHistorySearch() {
         if (!query) return;
 
         const results = conversations.filter(conversation => {
-            const titleMatches = conversation.title
+            const titleMatches = String(conversation.title || "")
                 .toLowerCase()
                 .includes(query);
 
             const messageMatches = conversation.messages.some(message =>
-                message.content.toLowerCase().includes(query)
+                String(message.content || "").toLowerCase().includes(query)
             );
 
             return titleMatches || messageMatches;
@@ -1869,12 +2258,13 @@ function initializeHistorySearch() {
         results.forEach(conversation => {
             const button = document.createElement("button");
 
+            button.type = "button";
             button.className = "search-result-item";
-            button.textContent = conversation.title;
+            button.textContent =
+                conversation.title || "Nouvelle conversation";
 
             button.addEventListener("click", () => {
                 DOM.searchModal.classList.add("hidden");
-
                 openConversation(conversation.id);
             });
 
@@ -1885,17 +2275,22 @@ function initializeHistorySearch() {
 
 
 /* =====================================================
-   36. RESTORE LAST CONVERSATION
+   34. RESTORE LAST CONVERSATION
 ===================================================== */
 
 function restoreLastConversation() {
-    const savedId = localStorage.getItem(
-        AITHER.storage.activeConversation
-    );
+    let savedId = null;
+
+    try {
+        savedId = localStorage.getItem(
+            AITHER.storage.activeConversation
+        );
+    } catch (error) {
+        console.warn("[AITHER HISTORY RESTORE]", error);
+    }
 
     if (savedId && getConversationById(savedId)) {
         openConversation(savedId);
-
     } else {
         showWelcomeScreen();
     }
@@ -1903,7 +2298,7 @@ function restoreLastConversation() {
 
 
 /* =====================================================
-   37. KEYBOARD SHORTCUTS
+   35. KEYBOARD SHORTCUTS
 ===================================================== */
 
 function initializeKeyboardShortcuts() {
@@ -1912,24 +2307,29 @@ function initializeKeyboardShortcuts() {
             (event.ctrlKey || event.metaKey) &&
             event.key.toLowerCase() === "k"
         ) {
-            event.preventDefault();
+            if (
+                DOM.searchModal &&
+                DOM.historySearchInput
+            ) {
+                event.preventDefault();
 
-            DOM.searchModal.classList.remove("hidden");
-            DOM.historySearchInput.focus();
+                DOM.searchModal.classList.remove("hidden");
+                DOM.historySearchInput.focus();
+            }
         }
 
         if (event.key === "Escape") {
             closeSidebar();
 
-            DOM.searchModal.classList.add("hidden");
-            DOM.profileMenu.classList.add("hidden");
+            DOM.searchModal?.classList.add("hidden");
+            DOM.profileMenu?.classList.add("hidden");
         }
     });
 }
 
 
 /* =====================================================
-   38. INITIALIZE INTERFACE
+   36. INITIALIZE INTERFACE
 ===================================================== */
 
 function initializeInterfaceListeners() {
@@ -1938,6 +2338,7 @@ function initializeInterfaceListeners() {
     initializeSidebar();
     initializeNewChat();
     initializeProfileMenu();
+    initializeAccountActions();
     initializeHistorySearch();
 
     initializeInput();
@@ -1952,7 +2353,7 @@ function initializeInterfaceListeners() {
 
 
 /* =====================================================
-   39. LOAD AUTHENTICATED PROFILE
+   37. LOAD AUTHENTICATED PROFILE
 ===================================================== */
 
 async function loadAuthenticatedProfile(user) {
@@ -1988,11 +2389,13 @@ async function loadAuthenticatedProfile(user) {
         avatar_url: null,
         plan: "FREE"
     };
+
+    return AITHER.profile;
 }
 
 
 /* =====================================================
-   40. START APPLICATION FOR USER
+   38. START APPLICATION FOR USER
 ===================================================== */
 
 async function startAppForSession(session) {
@@ -2000,7 +2403,12 @@ async function startAppForSession(session) {
 
     if (!user) return;
 
-    if (appInitializedForUserId === user.id) return;
+    if (appInitializedForUserId === user.id) {
+        AITHER.session = session;
+        AITHER.user = user;
+        return;
+    }
+
     if (pendingUserId === user.id) return;
 
     pendingUserId = user.id;
@@ -2010,15 +2418,15 @@ async function startAppForSession(session) {
 
         await loadAuthenticatedProfile(user);
 
-        configureUserStorage(user.id);
+        if (AITHER.user?.id !== user.id) return;
 
+        configureUserStorage(user.id);
         loadConversations();
 
         initializeProfile();
         renderHistory();
 
         initializeInterfaceListeners();
-
         syncModelCapabilities();
 
         restoreLastConversation();
@@ -2041,13 +2449,15 @@ async function startAppForSession(session) {
         );
 
     } finally {
-        pendingUserId = null;
+        if (pendingUserId === user.id) {
+            pendingUserId = null;
+        }
     }
 }
 
 
 /* =====================================================
-   41. AUTHENTICATION LISTENER
+   39. AUTHENTICATION LISTENER
 ===================================================== */
 
 async function initializeAITHER() {
@@ -2068,20 +2478,28 @@ async function initializeAITHER() {
     }
 
     client.auth.onAuthStateChange((event, session) => {
-
         if (event === "SIGNED_OUT") {
             AITHER.user = null;
             AITHER.profile = null;
             AITHER.session = null;
+
+            AITHER.welcomeCache = {};
+            AITHER.welcomeRequests = {};
+            AITHER.welcomeRequestVersion = {};
 
             appInitializedForUserId = null;
             pendingUserId = null;
 
             conversations = [];
             activeConversation = null;
+
             AITHER.attachments = [];
+            AITHER.activeConversationId = null;
+            AITHER.isLoading = false;
+            AITHER.webSearchEnabled = false;
 
             renderAttachments();
+            setLoading(false);
 
             return;
         }
@@ -2109,7 +2527,6 @@ async function initializeAITHER() {
         if (data?.session?.user) {
             await startAppForSession(data.session);
         }
-
     } catch (error) {
         console.error("[AITHER SESSION]", error);
 
@@ -2121,7 +2538,42 @@ async function initializeAITHER() {
 
 
 /* =====================================================
-   42. APPLICATION START
+   40. PUBLIC APPLICATION API
+===================================================== */
+
+AITHER.App = {
+    sendMessage,
+    startNewChat,
+    openConversation,
+    deleteConversation,
+
+    getConversations() {
+        return conversations;
+    },
+
+    getActiveConversation() {
+        return activeConversation;
+    },
+
+    getSelectedModelId,
+    getCurrentModelName,
+
+    refreshWelcome(forceRefresh = false) {
+        return refreshWelcomeForSelectedModel(forceRefresh);
+    },
+
+    refreshProfile() {
+        initializeProfile();
+        return AITHER.profile;
+    },
+
+    renderHistory,
+    showToast
+};
+
+
+/* =====================================================
+   41. APPLICATION START
 ===================================================== */
 
 if (document.readyState === "loading") {
@@ -2130,7 +2582,6 @@ if (document.readyState === "loading") {
         initializeAITHER,
         { once: true }
     );
-
 } else {
     initializeAITHER();
 }
