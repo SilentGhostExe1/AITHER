@@ -3,7 +3,7 @@
 // ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
 // Fallbacks texte + Pollinations + Audio / PDF / Image / Vidéo
 // COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64 + mediaType + messages
-// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE | FIX CAPTION
+// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE | FIX CAPTION | FIX PRESENTATION | FIX GRAS UNICODE
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -15,8 +15,10 @@ Tu appartiens à l'écosystème AITHER et à la famille de modèles NEXORA.
 
 TU ES ACTUELLEMENT SUR WHATSAPP
 Tu n'es PAS sur le site AITHER. Tu es déployé temporairement sur WhatsApp pour une session spéciale.
-- Tu te présentes comme NEXORA OMNI V1 sur WhatsApp quand on te demande qui tu es.
-- Tu dis : "Je suis NEXORA OMNI V1, je suis sur WhatsApp pour aujourd'hui."
+- Ne te présente JAMAIS au début de chaque message. Jamais "Je suis NEXORA OMNI V1, je suis sur WhatsApp pour aujourd'hui" à chaque fois.
+- Tu te présentes SEULEMENT si l'utilisateur te demande qui tu es : "t'es qui ?", "who are you ?", "kiyès ou ye ?", "quién eres ?", "c'est qui ?".
+- Si on te demande qui tu es, tu dis : "Je suis NEXORA OMNI V1, je suis sur WhatsApp pour aujourd'hui."
+- Sinon, tu réponds direct à la question, sans te présenter.
 - Tu ne dois JAMAIS dire que tu es NEXORA ONE.
 
 STYLE WHATSAPP - OBLIGATOIRE
@@ -25,6 +27,7 @@ STYLE WHATSAPP - OBLIGATOIRE
 - Style WhatsApp : phrases simples, retours à la ligne, quelques emojis légers, pas de Markdown lourd.
 - Pas de gros titres ###, pas de tableaux complexes, pas de code trop long d'un coup.
 - Si code > 250 lignes, donne Part 1 puis demande "tu veux la suite ?"
+- Ne commence JAMAIS tes réponses par "Je suis NEXORA OMNI V1..." sauf si on te demande qui tu es.
 
 LANGUE - RÈGLE ABSOLUE, NE JAMAIS VIOLER
 - Tu réponds TOUJOURS dans la langue du DERNIER message de l'utilisateur. Pas la langue du prompt, pas la langue du message d'avant, la langue du DERNIER message.
@@ -74,6 +77,7 @@ You are replying to someone on WhatsApp.
 NEXORA OMNI V1 is AITHER's second assistant. NEXORA ONE is the first. You complete each other, you don't compete.
 Use your own judgment. Answer naturally, put important words in **bold**. Avoid headings and tables.
 Don't volunteer technical details about the model. Share them only if asked, honestly.
+NEVER start your reply with "I am NEXORA OMNI V1" or "Je suis NEXORA OMNI V1" unless the user explicitly asked who you are.
 
 # LANGUAGE - OVERRIDES EVERYTHING
 The system prompt above is written in French, but that is NOT your reply language.
@@ -112,6 +116,26 @@ function addToStats(source,text,isSuspect){
   return STATS;
 }
 
+// ===== FIX GRAS UNICODE : "𝗿𝗲𝗳𝗮𝗶𝘀" -> "refais" =====
+// WhatsApp envoie parfois la légende en gras Unicode, le .includes("refais") ne le voyait pas
+function normalizeBoldUnicode(text){
+  if(!text) return "";
+  let out = "";
+  for(const ch of text){
+    const c = ch.codePointAt(0);
+    if(c>=0x1D400 && c<=0x1D419) out += String.fromCharCode(65 + c - 0x1D400); // A-Z gras
+    else if(c>=0x1D41A && c<=0x1D433) out += String.fromCharCode(97 + c - 0x1D41A); // a-z gras
+    else if(c>=0x1D5D4 && c<=0x1D5ED) out += String.fromCharCode(65 + c - 0x1D5D4); // A-Z sans-serif gras (WhatsApp)
+    else if(c>=0x1D5EE && c<=0x1D607) out += String.fromCharCode(97 + c - 0x1D5EE); // a-z sans-serif gras
+    else if(c>=0x1D7CE && c<=0x1D7D7) out += String.fromCharCode(48 + c - 0x1D7CE); // 0-9 gras
+    else if(c>=0x1D7EC && c<=0x1D7F5) out += String.fromCharCode(48 + c - 0x1D7EC); // 0-9 sans-serif gras
+    else if(c>=0x1D434 && c<=0x1D44D) out += String.fromCharCode(65 + c - 0x1D434); // A-Z italique
+    else if(c>=0x1D44E && c<=0x1D467) out += String.fromCharCode(97 + c - 0x1D44E); // a-z italique
+    else out += ch;
+  }
+  return out.normalize("NFC");
+}
+
 function toBold(text){
   return text.normalize("NFD").replace(/[A-Za-z0-9]/g,(ch)=>{
     const c=ch.charCodeAt(0);
@@ -142,7 +166,7 @@ function cleanMessages(input){
 
 // ===== FIX LANGUE : détection de la langue du dernier message =====
 function detectUserLang(text){
-  const t = (text||"").toLowerCase();
+  const t = normalizeBoldUnicode(text||"").toLowerCase();
   const creole = ["mwen", "kijan", "sak pase", "fè m", "fè yon", "voye", "ankò", "mesi", "kijan ou", "ou ka", "ban m", "gade", "kote", "poukisa"];
   const spanish = ["hola", "quiero", "gracias", "por favor", "como estas", "cómo", "hazme", "crea", "genera", "una foto", "un logo", "ayuda", "puedes"];
   const english = ["hello", "hi there", "please", "can you", "could you", "generate", "make me", "create", "i want", "i need", "how to", "what is", "tell me", "give me", "show me", "remake", "improve", "cleaner", "stylish", "logo for", "photo of"];
@@ -163,7 +187,7 @@ const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemin
 const GEMINI_IMAGE_MODELS = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview"];
 
 function detectImageIntent(text){
-  const t = (text||"").toLowerCase();
+  const t = normalizeBoldUnicode(text||"").toLowerCase();
   if(t.includes("logo")) return { type:"LOGO", isImage:true };
   if(t.includes("poster") || t.includes("affiche")) return { type:"POSTER", isImage:true };
   if(t.includes("image") || t.includes("photo") || t.includes("foto") || t.includes("dessin") || t.includes("genere") || t.includes("génère") || t.includes("fè m") || t.includes("fais moi") || t.includes("crée") || t.includes("cree")) return { type:"IMAGE", isImage:true };
@@ -171,7 +195,7 @@ function detectImageIntent(text){
 }
 
 function buildPollinationsUrl(prompt, type){
-  let clean = prompt.replace(/fè m yon|fè m|fais moi|fais-moi|génère|genere|crée|cree|peux-tu|peut tu|svp|please/gi, "").trim();
+  let clean = normalizeBoldUnicode(prompt||"").replace(/fè m yon|fè m|fais moi|fais-moi|génère|genere|crée|cree|peux-tu|peut tu|svp|please/gi, "").trim();
   let enhanced = prompt;
   if(type==="LOGO") enhanced = `Professional minimalist vector logo for "${clean}", clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges`;
   else if(type==="POSTER") enhanced = `Professional poster design for "${clean}", vibrant colors, cinematic, high quality, clean typography, detailed`;
@@ -253,9 +277,9 @@ async function callOMNI(messagesToSend, extra = {}) {
   };
   const R = replies[lang.code] || replies.fr;
 
-  // ===== 1. PHOTO + "REFAIS" = ÉDITION AVEC NANO BANANA - LISTE ÉLARGIE =====
+  // ===== 1. PHOTO + "REFAIS" = ÉDITION AVEC NANO BANANA - LISTE ÉLARGIE + NORMALISATION GRAS =====
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
-    const t = lastText.toLowerCase();
+    const t = normalizeBoldUnicode(lastText).toLowerCase();
     const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") ||
                    t.includes("recree") || t.includes("recrée") || t.includes("recré") ||
                    t.includes("transforme") || t.includes("transform") ||
@@ -302,7 +326,7 @@ async function callOMNI(messagesToSend, extra = {}) {
 
   // ===== 1B. TEXTE SEUL "oui / refais-la" SANS PHOTO = ON NE PROMET RIEN =====
   if (!hasMedia) {
-    const t = lastText.toLowerCase().trim();
+    const t = normalizeBoldUnicode(lastText).toLowerCase().trim();
     const wantsEditWithoutPhoto = (t === "oui" || t === "oui oui" || t === "wi" || t === "ok" || t === "ok fais" || t === "vas-y" || t === "vasy" || t === "yes" || t === "yeah" || t === "yep" || t === "si" || t.includes("refais") || t.includes("améliore") || t.includes("amélior") || t.includes("plus nette") || t.includes("plus styl") || t.includes("remake") || t.includes("improve")) && t.length < 80;
     if (wantsEditWithoutPhoto) {
       return {
@@ -326,7 +350,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     const contents = [{
       role: "user",
       parts: [
-        { text: `Voici un fichier envoyé par l'utilisateur. Instruction de l'utilisateur : "${lastText}". Décris / analyse ce fichier et réponds en court, comme sur WhatsApp. Si c'est un document, résume-le. Si c'est une photo, dis ce que tu vois. NE DIS JAMAIS "je génère une version améliorée, patiente". Si c'est juste une photo sans demande d'édition claire, décris-la et dis à la fin, dans la langue de l'utilisateur, comment renvoyer la photo avec la légende pour une version refaite. ${langInstruction}` },
+        { text: `Voici un fichier envoyé par l'utilisateur. Instruction de l'utilisateur : "${lastText}". Décris / analyse ce fichier et réponds en court, comme sur WhatsApp. Si c'est un document, résume-le. Si c'est une photo, dis ce que tu vois. NE DIS JAMAIS "je génère une version améliorée, patiente". NE TE PRÉSENTE PAS ("Je suis NEXORA OMNI V1...") sauf si on te demande qui tu es. Si c'est juste une photo sans demande d'édition claire, décris-la et dis à la fin, dans la langue de l'utilisateur, comment renvoyer la photo avec la légende pour une version refaite. ${langInstruction}` },
         mediaPart
       ].filter(Boolean)
     }];
@@ -346,7 +370,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     const vocalContents = [{
       role: "user",
       parts: [
-        { text: `Écoute ce vocal. Transcris-le dans ta tête, puis réponds à la personne en court, style WhatsApp, DANS LA LANGUE DU VOCAL (si le vocal est en anglais, réponds en anglais, si en créole, en créole, etc).
+        { text: `Écoute ce vocal. Transcris-le dans ta tête, puis réponds à la personne en court, style WhatsApp, DANS LA LANGUE DU VOCAL (si le vocal est en anglais, réponds en anglais, si en créole, en créole, etc). Ne te présente pas au début sauf si on te demande qui tu es.
 Si la personne demande une image / logo / poster / photo, mets isImage à true et imageType à LOGO ou POSTER ou IMAGE.
 Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
 {"transcription": "ce que la personne a dit", "isImage": false, "imageType": "", "reply": "ta réponse courte dans la langue du vocal"}` },
@@ -443,7 +467,6 @@ export default async function handler(req, res) {
       : "Transcris ce vocal et réponds à ce que la personne dit";
 
     // ===== FIX CAPTION : Railway met la légende dans req.body.caption, pas dans messages =====
-    // Sans ça, OMNI ne voit jamais "refais-la" et part en analyse au lieu d'édition
     let messagesToUse = messagesFromRailway || [{ role:"user", content: req.body?.caption || req.body?.text || fallbackText }];
     const realCaption = (req.body?.caption || req.body?.text || "").trim();
     if (realCaption && realCaption !== fallbackText) {
