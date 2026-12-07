@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — NEXORA ONE + NEXORA OMNI V1
    Secure AI Chat Backend
-   Version 3.8.0
+   Version 3.9.0
 
    Supabase Authentication + Conversation Storage
    Supabase Private Storage Attachments
@@ -12,6 +12,7 @@
    Google Search Grounding
    Model-generated dynamic welcome
    Nano Banana multi-model image generation and editing
+   Multilingual image intent classification (logo/icon/poster/photo)
 
    AITHER Intelligence — Shared Model Identity
    Private prompts embedded in this file
@@ -98,18 +99,18 @@ const GEMINI_TEXT_FALLBACKS = [
 /*
  * NANO BANANA IMAGE MODEL CASCADE
  *
- * 1. Gemini 3.1 Flash Image — Nano Banana 2
- * 2. Gemini 3 Pro Image — Nano Banana Pro
- * 3. Gemini 2.5 Flash Image — Nano Banana
+ * 1. Gemini 2.5 Flash Image — Nano Banana (rapide et stable)
+ * 2. Gemini 3 Pro Image — Nano Banana Pro (max qualité)
+ * 3. Gemini 2.0 Flash Preview Image — fallback ancien
  *
- * The next model is attempted only when the previous
- * model fails. The backup API key is also supported.
+ * Le modèle suivant est tenté seulement si le précédent échoue.
+ * La clé API de secours est aussi supportée.
  */
 
 const NANO_BANANA_MODELS = [
-    "gemini-nano-banana-2.1", // LE NOUVEAU - rapide, pas cher, 2.1 = remplace 3.1-flash-image
-    "gemini-3-pro-image",      // LE PRO - qualité max, le vrai nom sans -preview
-    "gemini-3.1-flash-image"   // EN SECOURS - déprécié, mais encore là
+    "gemini-2.5-flash-image",
+    "gemini-3-pro-image-preview",
+    "gemini-2.0-flash-preview-image-generation"
 ];
 
 /* 3. ATTACHMENT TYPES */
@@ -511,6 +512,31 @@ Tu respectes les règles de sécurité et de copyright.
 Ne confonds pas :
 - Analyse d'image = l'utilisateur t'envoie une image, tu la décris.
 - Génération d'image = l'utilisateur te demande de créer une image, tu la génères.
+
+COMPRÉHENSION MULTILINGUE DES DEMANDES D'IMAGE
+
+Tu comprends la demande d'image dans N'IMPORTE QUELLE LANGUE du monde.
+Le backend fait la traduction et la classification. Ton rôle est de
+comprendre l'INTENTION et de confirmer le TYPE exact demandé.
+
+Exemples de détection :
+- "fè m yon logo" (créole)                  → LOGO
+- "génère un logo" / "create a logo"        → LOGO
+- "hazme un logo" / "اعمل لي شعار"          → LOGO
+- "fè yon foto" / "génère une image"        → PHOTO
+- "dessine un chat" / "draw a cat"          → ILLUSTRATION
+- "fè yon poster" / "make a poster"         → POSTER
+- "fè yon icon" / "make an icon"            → ICÔNE
+
+RÈGLE CRITIQUE :
+Quand on te demande un LOGO, tu confirmes un LOGO.
+Tu ne dis JAMAIS "Ok, je génère une image" quand on t'a demandé un logo.
+Tu dis : "Ok, je génère ton logo maintenant..."
+
+Quand on te demande une PHOTO, tu confirmes une PHOTO.
+Quand on te demande un POSTER, tu confirmes un POSTER.
+
+Sois précis sur le TYPE de visuel demandé. C'est essentiel.
 
 CRÉATION DE CONTENU SUR DEMANDE
 
@@ -1855,21 +1881,171 @@ async function generateWelcome(model) {
     return parseWelcomeResponse(raw);
 }
 
-/* 18. NANO BANANA IMAGE GENERATION - AVEC GRATUIT D'ABORD */
+/* 18. IMAGE INTENT — MULTILINGUAL CLASSIFICATION + STYLE PROFILES */
 
-async function generateNanoBananaImage(
-    prompt,
-    attachments = []
-) {
-    const attachmentParts = await prepareGeminiAttachments(
-        attachments
+/*
+ * Détecte le type d'image demandé (logo, icône, poster,
+ * illustration, photo) dans n'importe quelle langue, et
+ * applique un style visuel ADAPTÉ à ce type.
+ *
+ * Cela corrige le bug : avant, le style "professional photography"
+ * était appliqué à TOUT, donc un logo devenait une photo d'humain.
+ */
+
+const IMAGE_STYLE_PROFILES = {
+    logo: {
+        positive: "professional minimalist logo design, flat vector graphic, clean lines, brand identity, simple geometric shapes, iconic, memorable, pure white background, centered composition, SVG style emblem, graphic design, no photorealistic elements, no human figures",
+        negative: "human, person, face, portrait, people, realistic photo, photograph, 3d render, cinematic, photographic, scene, landscape, complex background, skin, body, hands, eyes, mouth",
+        keywords: [
+            "logo", "logotype", "logotipo", "emblema", "emblem", "embleme",
+            "senbòl", "senbol", "brand", "marque", "marca", "mak", "badge",
+            "insigne", "insignia", "شعار", "标识", "标志", "徽标",
+            "логотип", "эмблема", "شعار"
+        ]
+    },
+    icon: {
+        positive: "flat vector icon, minimalist design, clean lines, simple geometric shapes, UI icon, SVG style, sharp edges, centered on pure white background, no detail, glyph",
+        negative: "human, person, face, portrait, realistic photo, photograph, complex scene, 3d render, background",
+        keywords: [
+            "icon", "icone", "icône", "icono", "ícone", "ikon", "pictogram",
+            "pictogramme", "favicon", "picto"
+        ]
+    },
+    poster: {
+        positive: "graphic poster design, bold typography, flat illustration, print layout, minimalist composition, vibrant colors, professional poster art, clean hierarchy",
+        negative: "realistic photo, photograph, human face, portrait, screenshot, blurry",
+        keywords: [
+            "poster", "affiche", "cartel", "póster", "banniere", "bannière",
+            "baner", "flyer", "banner", "plakat", "billboard"
+        ]
+    },
+    illustration: {
+        positive: "digital illustration, artistic, detailed, vibrant colors, hand-drawn, painted, creative artwork, clean rendering, expressive",
+        negative: "realistic photo, photograph, 3d render",
+        keywords: [
+            "illustration", "ilustración", "ilustração", "drawing", "dessin",
+            "dibujo", "desenho", "dessen", "zeichnung", "artwork", "art"
+        ]
+    },
+    photo: {
+        positive: "highly detailed, cinematic lighting, sharp focus, 8k, beautiful composition, professional photography, photorealistic, natural lighting",
+        negative: "",
+        keywords: [
+            "photo", "photograph", "foto", "image réaliste", "realistic photo",
+            "portrait photo", "selfie", "photographie", "photoshoot"
+        ]
+    },
+    default: {
+        positive: "highly detailed, cinematic lighting, sharp focus, 8k, beautiful composition",
+        negative: "",
+        keywords: []
+    }
+};
+
+/**
+ * Fallback par mots-clés si la classification Gemini échoue.
+ * Utile pour les cas évidents (le mot "logo" est présent, etc.)
+ */
+function detectImageTypeByKeywords(prompt) {
+    const lower = String(prompt || "").toLowerCase();
+    const order = ["logo", "icon", "poster", "illustration", "photo"];
+    for (const type of order) {
+        for (const kw of IMAGE_STYLE_PROFILES[type].keywords) {
+            if (lower.includes(kw.toLowerCase())) return type;
+        }
+    }
+    return "default";
+}
+
+/**
+ * Traduit + classifie le prompt en UN SEUL appel Gemini.
+ * Comprend TOUTES les langues (créole, arabe, chinois, swahili, etc.)
+ * et renvoie { imageType, translated }.
+ */
+async function translateAndClassifyPrompt(prompt, apiKey) {
+    const response = await fetch(
+        `${GEMINI_API_URL}gemini-2.0-flash:generateContent`,
+        {
+            method: "POST",
+            headers: {
+                "x-goog-api-key": apiKey,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                contents: [{
+                    role: "user",
+                    parts: [{
+                        text: `You are a multilingual image prompt translator and classifier.
+
+User request (can be in ANY language on Earth — French, English, Spanish, Haitian Creole, Arabic, Chinese, Swahili, Hindi, Portuguese, German, etc.):
+
+"""${prompt}"""
+
+Tasks:
+1. Detect the language automatically.
+2. Translate to natural English, preserving ALL intent and details (subject, colors, mood, style, composition).
+3. Classify the image TYPE into exactly one of: "logo", "icon", "poster", "illustration", "photo", "other".
+   - logo / logotype / emblem / brand symbol / شعار / 标识 → "logo"
+   - icon / pictogram / favicon → "icon"
+   - poster / flyer / banner / affiche → "poster"
+   - drawing / illustration / dessin → "illustration"
+   - photo / realistic image → "photo"
+   - otherwise → "other"
+
+Return ONLY valid JSON, no markdown, no explanation:
+{"imageType":"<type>","translated":"<english prompt>"}`
+                    }]
+                }],
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    maxOutputTokens: 500
+                }
+            }),
+            signal: AbortSignal.timeout(8000)
+        }
     );
-    
+
+    if (!response.ok) {
+        throw new Error("classification_http_" + response.status);
+    }
+
+    const data = await response.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+
+    if (!text) {
+        throw new Error("empty_classification");
+    }
+
+    let parsed;
+
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        throw new Error("invalid_classification_json");
+    }
+
+    if (!parsed.imageType || !parsed.translated) {
+        throw new Error("invalid_classification_shape");
+    }
+
+    const valid = ["logo", "icon", "poster", "illustration", "photo", "other"];
+    const imageType = valid.includes(parsed.imageType)
+        ? parsed.imageType
+        : "other";
+
+    return {
+        imageType,
+        translated: String(parsed.translated).trim()
+    };
+}
+
+/* 19. NANO BANANA IMAGE GENERATION */
+
+async function generateNanoBananaImage(prompt, attachments = []) {
+    const attachmentParts = await prepareGeminiAttachments(attachments);
+
     for (const part of attachmentParts) {
-        if (
-            !part.inlineData ||
-            !part.inlineData.mimeType.startsWith("image/")
-        ) {
+        if (!part.inlineData || !part.inlineData.mimeType.startsWith("image/")) {
             throw createBackendError(
                 "IMAGE_EDIT_REQUIRES_IMAGES_ONLY",
                 400,
@@ -1877,102 +2053,132 @@ async function generateNanoBananaImage(
             );
         }
     }
-    
-    // --- 0. TRADUCTION AUTO TOUTES LANGUES + STYLE AVEC GEMINI ---
-    // L'utilisateur écrit dans N'IMPORTE QUELLE langue (créole, français, espagnol, arabe, etc.)
-    // On traduit en anglais + on rend stylé avec Gemini, AVANT Pollinations
-    // Parce que Pollinations FLUX ne traduit pas tout seul
-    // Gemini Nano Banana après, lui aussi, recevra le prompt déjà traduit + stylé
+
+    /* 0. TRADUCTION + CLASSIFICATION MULTILINGUE (Gemini) */
+    const apiKeyForTranslation =
+        process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
+
+    let imageType = "other";
     let englishPrompt = prompt;
-    const styleSuffix = ", highly detailed, cinematic lighting, sharp focus, 8k, beautiful composition, professional photography";
-    
-    try {
-        const geminiKeyForTranslate = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
-        if (geminiKeyForTranslate) {
-            const trRes = await fetch(
-                `${GEMINI_API_URL}gemini-2.0-flash:generateContent`,
-                {
-                    method: "POST",
-                    headers: {
-                        "x-goog-api-key": geminiKeyForTranslate,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        contents: [{
-                            role: "user",
-                            parts: [{
-                                text: `Translate this prompt to English for image generation. The prompt can be in ANY language in the world. Detect the language automatically, keep ALL details. Then add at the end: ', highly detailed, cinematic lighting, sharp focus, 8k, beautiful composition, professional photography'. Return ONLY the final English prompt, nothing else. No explanation. Prompt: ${prompt}`
-                            }]
-                        }]
-                    }),
-                    signal: AbortSignal.timeout(8000)
-                }
+
+    if (apiKeyForTranslation) {
+        try {
+            const classified = await translateAndClassifyPrompt(
+                prompt,
+                apiKeyForTranslation
             );
-            const trData = await trRes.json();
-            const translated = trData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-            if (translated && translated.length > 5) {
-                englishPrompt = translated;
-                if (!englishPrompt.toLowerCase().includes("highly detailed")) {
-                    englishPrompt = englishPrompt + styleSuffix;
-                }
-            } else {
-                englishPrompt = prompt + styleSuffix;
-            }
-        } else {
-            englishPrompt = prompt + styleSuffix;
+            englishPrompt = classified.translated;
+            imageType = classified.imageType;
+        } catch (e) {
+            console.error(
+                "[AITHER IMAGE] Gemini classification failed, keyword fallback:",
+                e.message
+            );
+            imageType = detectImageTypeByKeywords(prompt);
         }
-    } catch (e) {
-        console.error("[AITHER IMAGE] Gemini translate failed, using original + style", e.message);
-        englishPrompt = prompt + styleSuffix;
+    } else {
+        imageType = detectImageTypeByKeywords(prompt);
     }
-    
+
+    /* 1. SÉLECTION DU PROFIL DE STYLE (CŒUR DU FIX) */
+    const profileKey = [
+        "logo", "icon", "poster", "illustration", "photo"
+    ].includes(imageType)
+        ? imageType
+        : "default";
+
+    const profile = IMAGE_STYLE_PROFILES[profileKey];
+
+    let styledPrompt = `${englishPrompt}, ${profile.positive}`;
+
+    // Renfort critique pour les LOGOS — évite que FLUX dessine un humain
+    if (imageType === "logo") {
+        styledPrompt =
+            `PROFESSIONAL LOGO: ${styledPrompt}. ` +
+            `It MUST be a graphic logo design, flat vector style, ` +
+            `NOT a photograph, NOT a human, NOT a person, ` +
+            `NOT a face, NOT a portrait.`;
+    }
+
+    // Renfort pour les ICÔNES
+    if (imageType === "icon") {
+        styledPrompt =
+            `VECTOR ICON: ${styledPrompt}. ` +
+            `It MUST be a simple flat icon, NOT a photograph, ` +
+            `NOT a human, NOT a person.`;
+    }
+
     console.log("[AITHER IMAGE] Original:", prompt);
-    console.log("[AITHER IMAGE] Translated+Styled (Gemini):", englishPrompt);
-    
-    // --- 1. GRATUIT D'ABORD : Pollinations FLUX ---
-    // Uniquement si c'est une création, pas une édition d'image
-    // Pollinations ne fait pas d'édition d'image envoyée
+    console.log("[AITHER IMAGE] Detected type:", imageType);
+    console.log("[AITHER IMAGE] Styled prompt:", styledPrompt);
+
+    /* 2. GRATUIT D'ABORD : Pollinations FLUX (création uniquement) */
     if (attachmentParts.length === 0) {
         try {
-            const encoded = encodeURIComponent(englishPrompt);
+            const encoded = encodeURIComponent(styledPrompt);
             const seed = Math.floor(Math.random() * 1000000);
-            const pollinationsUrl = `${POLLINATIONS_IMAGE_URL}${encoded}?model=flux&width=1024&height=1024&seed=${seed}&nologo=true`;
-            
+
+            let pollinationsUrl =
+                `${POLLINATIONS_IMAGE_URL}${encoded}` +
+                `?model=flux&width=1024&height=1024&seed=${seed}` +
+                `&nologo=true&enhance=false`;
+
+            if (profile.negative) {
+                pollinationsUrl +=
+                    `&negative_prompt=${encodeURIComponent(profile.negative)}`;
+            }
+
             const pollRes = await fetch(pollinationsUrl, {
-                signal: AbortSignal.timeout(IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS)
+                signal: AbortSignal.timeout(
+                    IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS
+                )
             });
-            
+
             if (pollRes.ok) {
-                const buf = Buffer.from(await pollRes.arrayBuffer());
+                const buf = Buffer.from(
+                    await pollRes.arrayBuffer()
+                );
                 return {
                     mimeType: "image/jpeg",
                     imageBase64: buf.toString("base64"),
-                    text: ""
+                    text: "",
+                    actualModel: "pollinations-flux",
+                    imageType
                 };
             }
-            console.error("[AITHER IMAGE] Pollinations failed, fallback to Gemini", pollRes.status);
+
+            console.error(
+                "[AITHER IMAGE] Pollinations failed, fallback to Gemini",
+                pollRes.status
+            );
         } catch (e) {
-            console.error("[AITHER IMAGE] Pollinations error, fallback to Gemini", e.message);
-            // On continue vers Gemini, on ne bloque pas
+            console.error(
+                "[AITHER IMAGE] Pollinations error, fallback to Gemini",
+                e.message
+            );
         }
     }
-    
-    // --- 2. PAYANT : Gemini Nano Banana cascade ---
+
+    /* 3. PAYANT : Gemini Nano Banana cascade */
+    const geminiText = profile.negative
+        ? `${styledPrompt}. Do NOT include any of: ${profile.negative}.`
+        : styledPrompt;
+
     const contents = [{
         role: "user",
         parts: [
-            { text: englishPrompt },
+            { text: geminiText },
             ...attachmentParts
         ]
     }];
-    
+
     const keys = [
         process.env.GEMINI_API_KEY,
         process.env.GEMINI_API_KEY_BACKUP
     ].filter((key, index, array) =>
         key && array.indexOf(key) === index
     );
-    
+
     if (!keys.length) {
         throw createBackendError(
             "GEMINI_API_KEYS_MISSING",
@@ -1980,10 +2186,9 @@ async function generateNanoBananaImage(
             "GEMINI_API_KEYS_MISSING"
         );
     }
-    
+
     let lastError = null;
-    
-    // FIX: on boucle sur MODELES x CLES, pas juste sur les clés
+
     for (const model of NANO_BANANA_MODELS) {
         for (const key of keys) {
             try {
@@ -2010,9 +2215,9 @@ async function generateNanoBananaImage(
                         )
                     }
                 );
-                
+
                 const data = await readResponse(response);
-                
+
                 if (!response.ok) {
                     const error = createBackendError(
                         "IMAGE_GENERATION_FAILED",
@@ -2022,21 +2227,21 @@ async function generateNanoBananaImage(
                     error.providerStatus = response.status;
                     throw error;
                 }
-                
+
                 const parts =
                     data?.candidates?.[0]?.content?.parts || [];
-                
+
                 const imagePart = parts.find(part =>
                     part.inlineData?.data &&
                     part.inlineData?.mimeType
                 );
-                
+
                 const textReply = parts
                     .filter(part => typeof part.text === "string")
                     .map(part => part.text)
                     .join("")
                     .trim();
-                
+
                 if (!imagePart) {
                     throw createBackendError(
                         "IMAGE_OUTPUT_MISSING",
@@ -2044,11 +2249,11 @@ async function generateNanoBananaImage(
                         "IMAGE_OUTPUT_MISSING"
                     );
                 }
-                
+
                 const mimeType = normalizeMime(
                     imagePart.inlineData.mimeType
                 );
-                
+
                 if (
                     !["image/png", "image/jpeg", "image/webp"]
                     .includes(mimeType)
@@ -2059,13 +2264,15 @@ async function generateNanoBananaImage(
                         "IMAGE_OUTPUT_INVALID"
                     );
                 }
-                
+
                 return {
                     mimeType,
                     imageBase64: imagePart.inlineData.data,
-                    text: textReply
+                    text: textReply,
+                    actualModel: model,
+                    imageType
                 };
-                
+
             } catch (error) {
                 lastError = error;
                 console.error(
@@ -2079,7 +2286,7 @@ async function generateNanoBananaImage(
             }
         }
     }
-    
+
     throw createBackendError(
         lastError?.code || "IMAGE_GENERATION_FAILED",
         502,
@@ -2087,7 +2294,7 @@ async function generateNanoBananaImage(
     );
 }
 
-/* 19. MAIN HANDLER */
+/* 20. MAIN HANDLER */
 
 export default async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
@@ -2277,7 +2484,8 @@ export default async function handler(req, res) {
                         `data:${generated.mimeType};base64,${generated.imageBase64}`
                 },
                 text: generated.text,
-                imageModel: generated.actualModel
+                imageModel: generated.actualModel,
+                imageType: generated.imageType
             });
         }
 
