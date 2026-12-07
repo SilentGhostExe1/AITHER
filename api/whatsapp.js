@@ -130,11 +130,11 @@ function cleanLogoText(rawText){
   return t || "Black ley";
 }
 
-// ===== HUGGING FACE - 3 MODELES NON-GATED, HF D'ABORD =====
+// ===== HUGGING FACE - 3 NOUVEAUX MODELES =====
 const HF_IMAGE_MODELS = [
-  "runwayml/stable-diffusion-v1-5",
-  "CompVis/stable-diffusion-v1-4",
-  "stabilityai/stable-diffusion-2-1"
+  "Qwen/Qwen-Image",
+  "black-forest-labs/FLUX.1-Krea-dev",
+  "stabilityai/stable-diffusion-3-medium"
 ];
 async function callHuggingFaceImage(prompt, type = "LOGO"){
   const token = process.env.HF_TOKEN;
@@ -290,7 +290,8 @@ async function callOMNI(messagesToSend, extra = {}) {
             const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
             if (logoResult.imageData) return { reply: VR.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
           } catch(e) {}
-          return { reply: `Je ne peux pas faire ton logo là, tous les modèles image sont en quota 😅\n\nRenvoie "logo Black ley" dans 1h.`, imageUrl: null, model: "NEXORA OMNI V1 (logo vocal quota)" };
+          const pollinationsVocal = buildPollinationsUrl(transcription, "LOGO");
+          return { reply: VR.imageGen("LOGO"), imageUrl: pollinationsVocal, model: "NEXORA OMNI V1 + Pollinations (logo vocal)" };
         }
         const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
         const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
@@ -300,11 +301,11 @@ async function callOMNI(messagesToSend, extra = {}) {
     } catch(e){ throw e; }
   }
 
-  // ===== 4. TEXTE : LOGO = HF D'ABORD, PUIS GEMINI, JAMAIS POLLINATIONS =====
+  // ===== 4. TEXTE : LOGO = HF D'ABORD, PUIS GEMINI, PUIS POLLINATIONS =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
     if(intent.type === "LOGO"){
-      // 1. HF D'ABORD
+      // 1. HF D'ABORD - 3 nouveaux modèles
       const hfImageFirst = await callHuggingFaceImage(lastText, "LOGO");
       if(hfImageFirst) return { reply: R.imageGen("LOGO"), imageUrl: hfImageFirst, model: "NEXORA OMNI V1 + Hugging Face (logo)" };
       // 2. Gemini ensuite
@@ -313,13 +314,9 @@ async function callOMNI(messagesToSend, extra = {}) {
         const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
         if(logoResult.imageData) return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
       } catch(e) { console.log("[OMNI] Logo Gemini échoué:", e.message); }
-      return {
-        reply: lang.code === "en" ? `I can't make your logo right now, all image models are out of quota 😅\n\nSend your logo request again in 1 hour, I'll make it with the exact name.`
-          : lang.code === "ht" ? `M pa ka fè logo w kounye a, tout modèl imaj yo pa gen quota 😅\n\nVoye demann logo w ankò nan 1 èdtan, m ap fè l ak non egzak la.`
-          : lang.code === "es" ? `No puedo hacer tu logo ahora, todos los modelos de imagen están sin cuota 😅\n\nEnvía tu pedido de logo de nuevo en 1 hora, lo haré con el nombre exacto.`
-          : `Je ne peux pas faire ton logo là, tous les modèles image sont en quota 😅\n\nRenvoie ta demande de logo dans 1h, je te le ferai avec le nom exact.`,
-        imageUrl: null, model: "NEXORA OMNI V1 (logo quota)"
-      };
+      // 3. Pollinations en dernier recours - pour ne jamais rester bloqué sur quota
+      const pollinationsLogo = buildPollinationsUrl(cleanLogoText(lastText), "LOGO");
+      return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, model: "NEXORA OMNI V1 + Pollinations (logo dernier recours)" };
     }
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
     return { reply: R.imageGen(intent.type), imageUrl: pollinationsUrl, model: "NEXORA OMNI V1 + Pollinations" };
