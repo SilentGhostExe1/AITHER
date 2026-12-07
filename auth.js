@@ -1,1363 +1,1363 @@
 /* =====================================================
-   AITHER — AUTHENTICATION SYSTEM
-   Supabase Auth
-   Version 1.3.0
+AITHER — AUTHENTICATION SYSTEM
+Supabase Auth
+Version 1.3.1
+
+Inscription et connexion
+Récupération du mot de passe
+Réinitialisation du mot de passe
+Gestion du profil
+Gestion des sessions
+Déconnexion
 ===================================================== */
 
 "use strict";
 
 const AITHER_AUTH = {
 
-    supabase: null,
-    user: null,
-    profile: null,
+supabase: null,  
+user: null,  
+profile: null,  
 
-    initialized: false,
-    initializing: false,
-    loading: false,
-    signingOut: false,
+initialized: false,  
+initializing: false,  
+loading: false,  
+signingOut: false,  
 
-    mode: "login",
+mode: "login",  
 
-    elements: {},
-    config: window.AITHER_CONFIG || {},
+elements: {},  
+config: window.AITHER_CONFIG || {},  
 
-    authSubscription: null
+authSubscription: null
 
 };
 
-
 /* =====================================================
-   1. INITIALISATION SUPABASE
-===================================================== */
+
+1. INITIALISATION SUPABASE
+   ===================================================== */
 
 AITHER_AUTH.initClient = function () {
 
-    if (this.supabase) return this.supabase;
+if (this.supabase) return this.supabase;  
 
-    if (!window.supabase?.createClient) {
-        throw new Error("Le SDK Supabase n'est pas chargé.");
-    }
+if (!window.supabase?.createClient) {  
+    throw new Error("Le SDK Supabase n'est pas chargé.");  
+}  
 
-    const url = this.config.SUPABASE_URL;
-    const key = this.config.SUPABASE_ANON_KEY;
+const url = this.config.SUPABASE_URL;  
+const key = this.config.SUPABASE_ANON_KEY;  
 
-    if (!url || !key) {
-        throw new Error("Configuration Supabase manquante.");
-    }
+if (!url || !key) {  
+    throw new Error("Configuration Supabase manquante.");  
+}  
 
-    this.supabase = window.supabase.createClient(url, key, {
-        auth: {
-            persistSession: true,
-            autoRefreshToken: true,
-            detectSessionInUrl: true
-        }
-    });
+this.supabase = window.supabase.createClient(url, key, {  
+    auth: {  
+        persistSession: true,  
+        autoRefreshToken: true,  
+        detectSessionInUrl: true  
+    }  
+});  
 
-    return this.supabase;
+return this.supabase;
 
 };
 
-
 /* =====================================================
-   2. CRÉATION ET RÉCUPÉRATION DE L'ÉCRAN
+2. CRÉATION ET RÉCUPÉRATION DE L'ÉCRAN
 ===================================================== */
 
 AITHER_AUTH.createScreen = function () {
 
-    let screen = document.getElementById("authScreen");
+let screen = document.getElementById("authScreen");  
 
-    if (!screen) {
+if (!screen) {  
 
-        screen = document.createElement("section");
+    screen = document.createElement("section");  
 
-        screen.id = "authScreen";
-        screen.className = "auth-screen";
+    screen.id = "authScreen";  
+    screen.className = "auth-screen";  
 
-        screen.innerHTML = `
-            <div class="auth-container">
+    screen.innerHTML = `  
+        <div class="auth-container">  
 
-                <div class="auth-brand">
-                    <div class="auth-logo">A</div>
-                    <span>AITHER</span>
-                </div>
+            <div class="auth-brand">  
+                <div class="auth-logo">A</div>  
+                <span>AITHER</span>  
+            </div>  
 
-                <div class="auth-heading">
+            <div class="auth-heading">  
 
-                    <span class="auth-eyebrow">
-                        AITHER INTELLIGENCE
-                    </span>
+                <span class="auth-eyebrow">  
+                    AITHER INTELLIGENCE  
+                </span>  
 
-                    <h1 id="authTitle">Bon retour.</h1>
+                <h1 id="authTitle">Bon retour.</h1>  
 
-                    <p id="authSubtitle">
-                        Connectez-vous pour retrouver votre espace intelligent.
-                    </p>
+                <p id="authSubtitle">  
+                    Connectez-vous pour retrouver votre espace intelligent.  
+                </p>  
 
-                </div>
+            </div>  
 
-                <form id="authForm" class="auth-form">
+            <form id="authForm" class="auth-form">  
 
-                    <div class="auth-field hidden" id="authUsernameGroup">
+                <div class="auth-field hidden" id="authUsernameGroup">  
 
-                        <label for="authUsername">
-                            Nom d'utilisateur
-                        </label>
+                    <label for="authUsername">  
+                        Nom d'utilisateur  
+                    </label>  
 
-                        <input
-                            type="text"
-                            id="authUsername"
-                            placeholder="Exemple : Alex"
-                            autocomplete="nickname"
-                            maxlength="32"
-                        >
+                    <input  
+                        type="text"  
+                        id="authUsername"  
+                        placeholder="Exemple : Alex"  
+                        autocomplete="nickname"  
+                        maxlength="32"  
+                    >  
 
-                    </div>
+                </div>  
 
-                    <div class="auth-field">
+                <div class="auth-field">  
 
-                        <label for="authEmail">
-                            Adresse email
-                        </label>
+                    <label for="authEmail">  
+                        Adresse email  
+                    </label>  
 
-                        <input
-                            type="email"
-                            id="authEmail"
-                            placeholder="vous@exemple.com"
-                            autocomplete="email"
-                            required
-                        >
+                    <input  
+                        type="email"  
+                        id="authEmail"  
+                        placeholder="vous@exemple.com"  
+                        autocomplete="email"  
+                        required  
+                    >  
 
-                    </div>
+                </div>  
 
-                    <div class="auth-field" id="authPasswordGroup">
+                <div class="auth-field" id="authPasswordGroup">  
 
-                        <label for="authPassword">
-                            <span id="authPasswordLabel">Mot de passe</span>
-                        </label>
+                    <label for="authPassword">  
+                        <span id="authPasswordLabel">Mot de passe</span>  
+                    </label>  
 
-                        <input
-                            type="password"
-                            id="authPassword"
-                            placeholder="Votre mot de passe"
-                            autocomplete="current-password"
-                            minlength="8"
-                        >
+                    <input  
+                        type="password"  
+                        id="authPassword"  
+                        placeholder="Votre mot de passe"  
+                        autocomplete="current-password"  
+                        minlength="8"  
+                    >  
 
-                    </div>
+                </div>  
 
-                    <div class="auth-field hidden" id="authConfirmGroup">
+                <div class="auth-field hidden" id="authConfirmGroup">  
 
-                        <label for="authConfirmPassword">
-                            Confirmer votre mot de passe
-                        </label>
+                    <label for="authConfirmPassword">  
+                        Confirmer votre mot de passe  
+                    </label>  
 
-                        <input
-                            type="password"
-                            id="authConfirmPassword"
-                            placeholder="Répétez votre mot de passe"
-                            autocomplete="new-password"
-                            minlength="8"
-                        >
+                    <input  
+                        type="password"  
+                        id="authConfirmPassword"  
+                        placeholder="Répétez votre mot de passe"  
+                        autocomplete="new-password"  
+                        minlength="8"  
+                    >  
 
-                    </div>
+                </div>  
 
-                    <button
-                        type="button"
-                        id="authForgotPassword"
-                        class="auth-forgot">
+                <button  
+                    type="button"  
+                    id="authForgotPassword"  
+                    class="auth-forgot">  
 
-                        Mot de passe oublié ?
+                    Mot de passe oublié ?  
 
-                    </button>
+                </button>  
 
-                    <div
-                        class="auth-feedback hidden"
-                        id="authFeedback"
-                        role="status"
-                        aria-live="polite">
-                    </div>
+                <div  
+                    class="auth-feedback hidden"  
+                    id="authFeedback"  
+                    role="status"  
+                    aria-live="polite">  
+                </div>  
 
-                    <button
-                        type="submit"
-                        class="auth-submit"
-                        id="authSubmitButton">
+                <button  
+                    type="submit"  
+                    class="auth-submit"  
+                    id="authSubmitButton">  
 
-                        Se connecter
+                    Se connecter  
 
-                    </button>
+                </button>  
 
-                </form>
+            </form>  
 
-                <div class="auth-switch" id="authSwitch">
+            <div class="auth-switch" id="authSwitch">  
 
-                    <span id="authSwitchText">
-                        Vous n'avez pas encore de compte ?
-                    </span>
+                <span id="authSwitchText">  
+                    Vous n'avez pas encore de compte ?  
+                </span>  
 
-                    <button
-                        type="button"
-                        id="authToggleMode">
+                <button  
+                    type="button"  
+                    id="authToggleMode">  
 
-                        Créer un compte
+                    Créer un compte  
 
-                    </button>
+                </button>  
 
-                </div>
+            </div>  
 
-                <button
-                    type="button"
-                    id="authRecoveryBack"
-                    class="auth-forgot hidden">
+            <button  
+                type="button"  
+                id="authRecoveryBack"  
+                class="auth-forgot hidden">  
 
-                    Retour à la connexion
+                Retour à la connexion  
 
-                </button>
+            </button>  
 
-                <p class="auth-footer">
-                    AITHER — NEXORA ONE
-                </p>
+            <p class="auth-footer">  
+                AITHER — NEXORA ONE  
+            </p>  
 
-            </div>
-        `;
+        </div>  
+    `;  
 
-        document.body.insertBefore(
-            screen,
-            document.body.firstChild
-        );
+    document.body.insertBefore(  
+        screen,  
+        document.body.firstChild  
+    );  
 
-    }
+}  
 
-    this.elements = {
+this.elements = {  
 
-        screen,
+    screen,  
 
-        form: screen.querySelector("#authForm"),
+    form: screen.querySelector("#authForm"),  
 
-        username: screen.querySelector("#authUsername"),
-        usernameGroup: screen.querySelector("#authUsernameGroup"),
+    username: screen.querySelector("#authUsername"),  
+    usernameGroup: screen.querySelector("#authUsernameGroup"),  
 
-        email: screen.querySelector("#authEmail"),
+    email: screen.querySelector("#authEmail"),  
 
-        password: screen.querySelector("#authPassword"),
-        passwordGroup: screen.querySelector("#authPasswordGroup"),
+    password: screen.querySelector("#authPassword"),  
+    passwordGroup: screen.querySelector("#authPasswordGroup"),  
 
-        confirmPassword: screen.querySelector("#authConfirmPassword"),
-        confirmGroup: screen.querySelector("#authConfirmGroup"),
+    confirmPassword: screen.querySelector("#authConfirmPassword"),  
+    confirmGroup: screen.querySelector("#authConfirmGroup"),  
 
-        passwordLabel: screen.querySelector("#authPasswordLabel"),
+    passwordLabel: screen.querySelector("#authPasswordLabel"),  
 
-        title: screen.querySelector("#authTitle"),
-        subtitle: screen.querySelector("#authSubtitle"),
+    title: screen.querySelector("#authTitle"),  
+    subtitle: screen.querySelector("#authSubtitle"),  
 
-        feedback: screen.querySelector("#authFeedback"),
+    feedback: screen.querySelector("#authFeedback"),  
 
-        submit: screen.querySelector("#authSubmitButton"),
+    submit: screen.querySelector("#authSubmitButton"),  
 
-        toggle: screen.querySelector("#authToggleMode"),
-        switchText: screen.querySelector("#authSwitchText"),
-        switch: screen.querySelector("#authSwitch"),
+    toggle: screen.querySelector("#authToggleMode"),  
+    switchText: screen.querySelector("#authSwitchText"),  
+    switch: screen.querySelector("#authSwitch"),  
 
-        forgot: screen.querySelector("#authForgotPassword"),
-        recoveryBack: screen.querySelector("#authRecoveryBack")
+    forgot: screen.querySelector("#authForgotPassword"),  
+    recoveryBack: screen.querySelector("#authRecoveryBack")  
 
-    };
+};  
 
-    const requiredElements = [
-        "form",
-        "email",
-        "password",
-        "submit",
-        "feedback",
-        "title",
-        "subtitle"
-    ];
+const requiredElements = [  
+    "form",  
+    "email",  
+    "password",  
+    "submit",  
+    "feedback",  
+    "title",  
+    "subtitle"  
+];  
 
-    for (const key of requiredElements) {
+for (const key of requiredElements) {  
 
-        if (!this.elements[key]) {
-            throw new Error(
-                "Élément manquant dans authScreen : " + key
-            );
-        }
+    if (!this.elements[key]) {  
+        throw new Error(  
+            "Élément manquant dans authScreen : " + key  
+        );  
+    }  
 
-    }
+}  
 
-    this.bindEvents();
+this.bindEvents();
 
 };
 
-
 /* =====================================================
-   3. ÉVÉNEMENTS
+3. ÉVÉNEMENTS
 ===================================================== */
 
 AITHER_AUTH.bindEvents = function () {
 
-    const e = this.elements;
+const e = this.elements;  
 
-    if (e.form.dataset.bound === "true") return;
+if (e.form.dataset.bound === "true") return;  
 
-    e.form.dataset.bound = "true";
+e.form.dataset.bound = "true";  
 
-    e.form.addEventListener("submit", event => {
+e.form.addEventListener("submit", event => {  
 
-        event.preventDefault();
+    event.preventDefault();  
 
-        this.handleSubmit();
+    this.handleSubmit();  
 
-    });
+});  
 
-    e.toggle?.addEventListener("click", () => {
+e.toggle?.addEventListener("click", () => {  
 
-        this.setMode(
-            this.mode === "login" ? "register" : "login"
-        );
+    this.setMode(  
+        this.mode === "login" ? "register" : "login"  
+    );  
 
-    });
+});  
 
-    e.forgot?.addEventListener("click", () => {
+e.forgot?.addEventListener("click", () => {  
 
-        this.setMode("recovery");
+    this.setMode("recovery");  
 
-    });
+});  
 
-    e.recoveryBack?.addEventListener("click", () => {
+e.recoveryBack?.addEventListener("click", () => {  
 
-        this.setMode("login");
+    this.setMode("login");  
 
-    });
+});  
 
-    const logoutButton =
-        document.getElementById("logoutButton");
+const logoutButton =  
+    document.getElementById("logoutButton");  
 
-    if (logoutButton && logoutButton.dataset.authBound !== "true") {
+if (logoutButton && logoutButton.dataset.authBound !== "true") {  
 
-        logoutButton.dataset.authBound = "true";
+    logoutButton.dataset.authBound = "true";  
 
-        logoutButton.addEventListener("click", async event => {
+    logoutButton.addEventListener("click", async event => {  
 
-            event.preventDefault();
-            event.stopImmediatePropagation();
+        event.preventDefault();  
+        event.stopImmediatePropagation();  
 
-            await this.signOut();
+        await this.signOut();  
 
-        }, true);
+    }, true);  
 
-    }
+}
 
 };
 
-
 /* =====================================================
-   4. GESTION DES MODES
+4. GESTION DES MODES
 ===================================================== */
 
 AITHER_AUTH.setMode = function (
-    mode,
-    keepFeedback = false
+mode,
+keepFeedback = false
 ) {
 
-    const allowedModes = [
-        "login",
-        "register",
-        "recovery",
-        "reset"
-    ];
+const allowedModes = [  
+    "login",  
+    "register",  
+    "recovery",  
+    "reset"  
+];  
 
-    if (!allowedModes.includes(mode)) {
-        mode = "login";
-    }
+if (!allowedModes.includes(mode)) {  
+    mode = "login";  
+}  
 
-    this.mode = mode;
+this.mode = mode;  
 
-    if (!keepFeedback) {
-        this.clearFeedback();
-    }
+if (!keepFeedback) {  
+    this.clearFeedback();  
+}  
 
-    const e = this.elements;
+const e = this.elements;  
 
-    const isRegister = mode === "register";
-    const isRecovery = mode === "recovery";
-    const isReset = mode === "reset";
+const isRegister = mode === "register";  
+const isRecovery = mode === "recovery";  
+const isReset = mode === "reset";  
 
-    e.usernameGroup.classList.toggle(
-        "hidden",
-        !isRegister
-    );
+e.usernameGroup.classList.toggle(  
+    "hidden",  
+    !isRegister  
+);  
 
-    e.confirmGroup.classList.toggle(
-        "hidden",
-        !isRegister && !isReset
-    );
+e.confirmGroup.classList.toggle(  
+    "hidden",  
+    !isRegister && !isReset  
+);  
 
-    e.passwordGroup.classList.toggle(
-        "hidden",
-        isRecovery
-    );
+e.passwordGroup.classList.toggle(  
+    "hidden",  
+    isRecovery  
+);  
 
-    e.forgot.classList.toggle(
-        "hidden",
-        mode !== "login"
-    );
+e.forgot.classList.toggle(  
+    "hidden",  
+    mode !== "login"  
+);  
 
-    e.switch.classList.toggle(
-        "hidden",
-        isRecovery || isReset
-    );
+e.switch.classList.toggle(  
+    "hidden",  
+    isRecovery || isReset  
+);  
 
-    e.recoveryBack.classList.toggle(
-        "hidden",
-        !isRecovery
-    );
+e.recoveryBack.classList.toggle(  
+    "hidden",  
+    !isRecovery  
+);  
 
-    e.username.required = isRegister;
+e.username.required = isRegister;  
 
-    e.confirmPassword.required =
-        isRegister || isReset;
+e.confirmPassword.required =  
+    isRegister || isReset;  
 
-    e.password.required =
-        !isRecovery;
+e.password.required =  
+    !isRecovery;  
 
-    e.password.disabled =
-        isRecovery;
+e.password.disabled =  
+    isRecovery;  
 
-    if (mode === "register") {
+/*  
+   CORRECTION 1.3.1 :  
+   L'email n'est pas obligatoire pendant  
+   la définition du nouveau mot de passe.  
+*/  
 
-        e.title.textContent = "Créer votre compte.";
+e.email.required = !isReset;  
 
-        e.subtitle.textContent =
-            "Rejoignez AITHER et découvrez NEXORA ONE.";
+if (mode === "register") {  
 
-        e.passwordLabel.textContent = "Mot de passe";
+    e.title.textContent = "Créer votre compte.";  
 
-        e.password.placeholder =
-            "Choisissez un mot de passe";
+    e.subtitle.textContent =  
+        "Rejoignez AITHER et découvrez NEXORA ONE.";  
 
-        e.submit.textContent =
-            "Créer mon compte";
+    e.passwordLabel.textContent = "Mot de passe";  
 
-        e.toggle.textContent =
-            "Se connecter";
+    e.password.placeholder =  
+        "Choisissez un mot de passe";  
 
-        e.switchText.textContent =
-            "Vous avez déjà un compte ?";
+    e.submit.textContent =  
+        "Créer mon compte";  
 
-        e.password.autocomplete =
-            "new-password";
+    e.toggle.textContent =  
+        "Se connecter";  
 
-    } else if (mode === "recovery") {
+    e.switchText.textContent =  
+        "Vous avez déjà un compte ?";  
 
-        e.title.textContent =
-            "Mot de passe oublié ?";
+    e.password.autocomplete =  
+        "new-password";  
 
-        e.subtitle.textContent =
-            "Indiquez votre adresse email pour recevoir un lien de réinitialisation.";
+} else if (mode === "recovery") {  
 
-        e.submit.textContent =
-            "Envoyer le lien";
+    e.title.textContent =  
+        "Mot de passe oublié ?";  
 
-    } else if (mode === "reset") {
+    e.subtitle.textContent =  
+        "Indiquez votre adresse email pour recevoir un lien de réinitialisation.";  
 
-        e.title.textContent =
-            "Nouveau mot de passe.";
+    e.submit.textContent =  
+        "Envoyer le lien";  
 
-        e.subtitle.textContent =
-            "Choisissez un nouveau mot de passe pour votre compte.";
+} else if (mode === "reset") {  
 
-        e.passwordLabel.textContent =
-            "Nouveau mot de passe";
+    e.title.textContent =  
+        "Nouveau mot de passe.";  
 
-        e.password.placeholder =
-            "Votre nouveau mot de passe";
+    e.subtitle.textContent =  
+        "Choisissez un nouveau mot de passe pour votre compte.";  
 
-        e.submit.textContent =
-            "Enregistrer le mot de passe";
+    e.passwordLabel.textContent =  
+        "Nouveau mot de passe";  
 
-        e.password.autocomplete =
-            "new-password";
+    e.password.placeholder =  
+        "Votre nouveau mot de passe";  
 
-    } else {
+    e.submit.textContent =  
+        "Enregistrer le mot de passe";  
 
-        e.title.textContent =
-            "Bon retour.";
+    e.password.autocomplete =  
+        "new-password";  
 
-        e.subtitle.textContent =
-            "Connectez-vous pour retrouver votre espace intelligent.";
+} else {  
 
-        e.passwordLabel.textContent =
-            "Mot de passe";
+    e.title.textContent =  
+        "Bon retour.";  
 
-        e.password.placeholder =
-            "Votre mot de passe";
+    e.subtitle.textContent =  
+        "Connectez-vous pour retrouver votre espace intelligent.";  
 
-        e.submit.textContent =
-            "Se connecter";
+    e.passwordLabel.textContent =  
+        "Mot de passe";  
 
-        e.toggle.textContent =
-            "Créer un compte";
+    e.password.placeholder =  
+        "Votre mot de passe";  
 
-        e.switchText.textContent =
-            "Vous n'avez pas encore de compte ?";
+    e.submit.textContent =  
+        "Se connecter";  
 
-        e.password.autocomplete =
-            "current-password";
+    e.toggle.textContent =  
+        "Créer un compte";  
 
-    }
+    e.switchText.textContent =  
+        "Vous n'avez pas encore de compte ?";  
+
+    e.password.autocomplete =  
+        "current-password";  
+
+}
 
 };
 
-
 /* =====================================================
-   5. FEEDBACK
+5. FEEDBACK
 ===================================================== */
 
 AITHER_AUTH.showFeedback = function (
-    message,
-    type = "error"
+message,
+type = "error"
 ) {
 
-    const feedback = this.elements.feedback;
+const feedback = this.elements.feedback;  
 
-    feedback.textContent = message;
+feedback.textContent = message;  
 
-    feedback.className =
-        "auth-feedback " + type;
+feedback.className =  
+    "auth-feedback " + type;
 
 };
-
 
 AITHER_AUTH.clearFeedback = function () {
 
-    if (!this.elements.feedback) return;
+if (!this.elements.feedback) return;  
 
-    this.elements.feedback.textContent = "";
+this.elements.feedback.textContent = "";  
 
-    this.elements.feedback.className =
-        "auth-feedback hidden";
+this.elements.feedback.className =  
+    "auth-feedback hidden";
 
 };
 
-
 /* =====================================================
-   6. ÉTAT DE CHARGEMENT
+6. ÉTAT DE CHARGEMENT
 ===================================================== */
 
 AITHER_AUTH.setLoading = function (loading) {
 
-    this.loading = loading;
+this.loading = loading;  
 
-    const e = this.elements;
+const e = this.elements;  
 
-    e.submit.disabled = loading;
-    e.email.disabled = loading;
+e.submit.disabled = loading;  
+e.email.disabled = loading;  
 
-    e.password.disabled =
-        loading || this.mode === "recovery";
+e.password.disabled =  
+    loading || this.mode === "recovery";  
 
-    e.username.disabled = loading;
-    e.confirmPassword.disabled = loading;
+e.username.disabled = loading;  
+e.confirmPassword.disabled = loading;  
 
-    if (e.toggle) e.toggle.disabled = loading;
-    if (e.forgot) e.forgot.disabled = loading;
-    if (e.recoveryBack) e.recoveryBack.disabled = loading;
+if (e.toggle) e.toggle.disabled = loading;  
+if (e.forgot) e.forgot.disabled = loading;  
+if (e.recoveryBack) e.recoveryBack.disabled = loading;  
 
-    if (loading) {
+if (loading) {  
 
-        e.submit.textContent =
-            "Veuillez patienter...";
+    e.submit.textContent =  
+        "Veuillez patienter...";  
 
-    } else {
+} else {  
 
-        this.setMode(this.mode, true);
+    this.setMode(this.mode, true);  
 
-    }
+}
 
 };
 
-
 /* =====================================================
-   7. TRAITEMENT DU FORMULAIRE
+7. TRAITEMENT DU FORMULAIRE
 ===================================================== */
 
 AITHER_AUTH.handleSubmit = async function () {
 
-    if (this.loading) return;
+if (this.loading) return;  
 
-    const e = this.elements;
+const e = this.elements;  
 
-    const email = e.email.value.trim();
-    const password = e.password.value;
+const email = e.email.value.trim();  
+const password = e.password.value;  
 
-    this.clearFeedback();
+this.clearFeedback();  
 
-    if (!email) {
+/*  
+   L'adresse email est requise pour login,  
+   register et recovery, mais pas pour reset.  
+*/  
 
-        this.showFeedback(
-            "Veuillez saisir votre adresse email."
-        );
+if (this.mode !== "reset" && !email) {  
 
-        return;
+    this.showFeedback(  
+        "Veuillez saisir votre adresse email."  
+    );  
 
-    }
+    return;  
 
-    if (!e.form.reportValidity()) return;
+}  
 
-    this.setLoading(true);
+if (!e.form.reportValidity()) return;  
 
-    try {
+this.setLoading(true);  
 
-        if (this.mode === "recovery") {
+try {  
 
-            await this.sendPasswordReset(email);
+    if (this.mode === "recovery") {  
 
-            return;
+        await this.sendPasswordReset(email);  
 
-        }
+        return;  
 
-        if (password.length < 8) {
+    }  
 
-            throw new Error(
-                "Le mot de passe doit contenir au moins 8 caractères."
-            );
+    if (password.length < 8) {  
 
-        }
+        throw new Error(  
+            "Le mot de passe doit contenir au moins 8 caractères."  
+        );  
 
-        if (this.mode === "register") {
+    }  
 
-            const username = e.username.value.trim();
-            const confirmation = e.confirmPassword.value;
+    if (this.mode === "register") {  
 
-            if (username.length < 2 || username.length > 32) {
+        const username = e.username.value.trim();  
+        const confirmation = e.confirmPassword.value;  
 
-                throw new Error(
-                    "Le nom d'utilisateur doit contenir entre 2 et 32 caractères."
-                );
+        if (username.length < 2 || username.length > 32) {  
 
-            }
+            throw new Error(  
+                "Le nom d'utilisateur doit contenir entre 2 et 32 caractères."  
+            );  
 
-            if (password !== confirmation) {
+        }  
 
-                throw new Error(
-                    "Les deux mots de passe ne correspondent pas."
-                );
+        if (password !== confirmation) {  
 
-            }
+            throw new Error(  
+                "Les deux mots de passe ne correspondent pas."  
+            );  
 
-            await this.signUp(
-                email,
-                password,
-                username
-            );
+        }  
 
-        } else if (this.mode === "reset") {
+        await this.signUp(  
+            email,  
+            password,  
+            username  
+        );  
 
-            const confirmation = e.confirmPassword.value;
+    } else if (this.mode === "reset") {  
 
-            if (password !== confirmation) {
+        const confirmation = e.confirmPassword.value;  
 
-                throw new Error(
-                    "Les deux mots de passe ne correspondent pas."
-                );
+        if (password !== confirmation) {  
 
-            }
+            throw new Error(  
+                "Les deux mots de passe ne correspondent pas."  
+            );  
 
-            await this.updatePassword(password);
+        }  
 
-        } else {
+        await this.updatePassword(password);  
 
-            await this.signIn(email, password);
+    } else {  
 
-        }
+        await this.signIn(email, password);  
 
-    } catch (error) {
+    }  
 
-        console.error("AITHER Auth:", error);
+} catch (error) {  
 
-        this.showFeedback(
-            this.translateError(error)
-        );
+    console.error("AITHER Auth:", error);  
 
-    } finally {
+    this.showFeedback(  
+        this.translateError(error)  
+    );  
 
-        this.setLoading(false);
+} finally {  
 
-    }
+    this.setLoading(false);  
+
+}
 
 };
 
-
 /* =====================================================
-   8. INSCRIPTION
+8. INSCRIPTION
 ===================================================== */
 
 AITHER_AUTH.signUp = async function (
-    email,
-    password,
-    username
+email,
+password,
+username
 ) {
 
-    const { data, error } =
-        await this.supabase.auth.signUp({
+const { data, error } =  
+    await this.supabase.auth.signUp({  
 
-            email,
-            password,
+        email,  
+        password,  
 
-            options: {
-                data: {
-                    display_name: username
-                }
-            }
+        options: {  
+            data: {  
+                display_name: username  
+            }  
+        }  
 
-        });
+    });  
 
-    if (error) throw error;
+if (error) throw error;  
 
-    if (
-        data.user &&
-        Array.isArray(data.user.identities) &&
-        data.user.identities.length === 0
-    ) {
+if (  
+    data.user &&  
+    Array.isArray(data.user.identities) &&  
+    data.user.identities.length === 0  
+) {  
 
-        throw new Error("User already registered");
+    throw new Error("User already registered");  
 
-    }
+}  
 
-    if (data.session && data.user) {
+if (data.session && data.user) {  
 
-        await this.loadProfile(data.user);
+    await this.loadProfile(data.user);  
 
-        this.showApplication();
+    this.showApplication();  
 
-        return;
+    return;  
 
-    }
+}  
 
-    this.setMode("login");
+this.setMode("login");  
 
-    this.elements.email.value = email;
-    this.elements.password.value = "";
-    this.elements.confirmPassword.value = "";
+this.elements.email.value = email;  
+this.elements.password.value = "";  
+this.elements.confirmPassword.value = "";  
 
-    this.showFeedback(
-        "Compte créé ! Vérifiez votre boîte email pour confirmer votre adresse avant de vous connecter.",
-        "success"
-    );
+this.showFeedback(  
+    "Compte créé ! Vérifiez votre boîte email pour confirmer votre adresse avant de vous connecter.",  
+    "success"  
+);
 
 };
 
-
 /* =====================================================
-   9. CONNEXION
+9. CONNEXION
 ===================================================== */
 
 AITHER_AUTH.signIn = async function (
-    email,
-    password
+email,
+password
 ) {
 
-    const { data, error } =
-        await this.supabase.auth.signInWithPassword({
+const { data, error } =  
+    await this.supabase.auth.signInWithPassword({  
 
-            email,
-            password
+        email,  
+        password  
 
-        });
+    });  
 
-    if (error) throw error;
+if (error) throw error;  
 
-    await this.loadProfile(data.user);
+await this.loadProfile(data.user);  
 
-    this.showApplication();
+this.showApplication();
 
 };
 
-
 /* =====================================================
-   10. RÉINITIALISATION — DEMANDE EMAIL
+10. RÉINITIALISATION — DEMANDE EMAIL
 ===================================================== */
 
 AITHER_AUTH.sendPasswordReset = async function (
-    email
+email
 ) {
 
-    const { error } =
-        await this.supabase.auth.resetPasswordForEmail(
-            email,
-            {
-                redirectTo:
-                    window.location.origin +
-                    window.location.pathname
-            }
-        );
+const { error } =  
+    await this.supabase.auth.resetPasswordForEmail(  
+        email,  
+        {  
+            redirectTo:  
+                window.location.origin +  
+                window.location.pathname  
+        }  
+    );  
 
-    if (error) throw error;
+if (error) throw error;  
 
-    this.showFeedback(
-        "Si cette adresse correspond à un compte, un email de réinitialisation sera envoyé. Vérifiez également vos courriers indésirables.",
-        "success"
-    );
+this.showFeedback(  
+    "Si cette adresse correspond à un compte, un email de réinitialisation sera envoyé. Vérifiez également vos courriers indésirables.",  
+    "success"  
+);
 
 };
 
-
 /* =====================================================
-   11. RÉINITIALISATION — NOUVEAU MOT DE PASSE
+11. RÉINITIALISATION — NOUVEAU MOT DE PASSE
 ===================================================== */
 
 AITHER_AUTH.updatePassword = async function (password) {
 
-    const { error } =
-        await this.supabase.auth.updateUser({
+const { error } =  
+    await this.supabase.auth.updateUser({  
 
-            password
+        password  
 
-        });
+    });  
 
-    if (error) throw error;
+if (error) throw error;  
 
-    // Fermer la session de récupération après modification.
-    const { error: signOutError } =
-        await this.supabase.auth.signOut();
+// Fermer la session de récupération après modification.  
 
-    if (signOutError) {
-        console.warn(
-            "AITHER Auth: fermeture de session après réinitialisation:",
-            signOutError
-        );
-    }
+const { error: signOutError } =  
+    await this.supabase.auth.signOut();  
 
-    this.user = null;
-    this.profile = null;
+if (signOutError) {  
+    console.warn(  
+        "AITHER Auth: fermeture de session après réinitialisation:",  
+        signOutError  
+    );  
+}  
 
-    this.syncPublicState();
+this.user = null;  
+this.profile = null;  
 
-    this.elements.password.value = "";
-    this.elements.confirmPassword.value = "";
+this.syncPublicState();  
 
-    this.setMode("login");
+this.elements.password.value = "";  
+this.elements.confirmPassword.value = "";  
 
-    this.showAuthScreen();
+this.setMode("login");  
 
-    this.showFeedback(
-        "Votre mot de passe a été modifié. Vous pouvez maintenant vous connecter.",
-        "success"
-    );
+this.showAuthScreen();  
+
+this.showFeedback(  
+    "Votre mot de passe a été modifié. Vous pouvez maintenant vous connecter.",  
+    "success"  
+);
 
 };
 
-
 /* =====================================================
-   12. CHARGEMENT DU PROFIL
+12. CHARGEMENT DU PROFIL
 ===================================================== */
 
 AITHER_AUTH.loadProfile = async function (user) {
 
-    if (!user) {
-        this.user = null;
-        this.profile = null;
-        this.syncPublicState();
-        return;
-    }
+if (!user) {  
+    this.user = null;  
+    this.profile = null;  
+    this.syncPublicState();  
+    return;  
+}  
 
-    this.user = user;
+this.user = user;  
 
-    const { data, error } = await this.supabase
-        .from("profiles")
-        .select(
-            "id, display_name, email, avatar_url, plan, created_at"
-        )
-        .eq("id", user.id)
-        .maybeSingle();
+const { data, error } = await this.supabase  
+    .from("profiles")  
+    .select(  
+        "id, display_name, email, avatar_url, plan, created_at"  
+    )  
+    .eq("id", user.id)  
+    .maybeSingle();  
 
-    if (error) {
+if (error) {  
 
-        console.error(
-            "AITHER Profile Error:",
-            error
-        );
+    console.error(  
+        "AITHER Profile Error:",  
+        error  
+    );  
 
-        this.profile = null;
+    this.profile = null;  
 
-    } else {
+} else {  
 
-        this.profile = data || null;
+    this.profile = data || null;  
 
-    }
+}  
 
-    this.syncPublicState();
+this.syncPublicState();  
 
-    this.updateProfileInterface();
+this.updateProfileInterface();
 
 };
 
-
 /* =====================================================
-   13. ÉTAT PUBLIC
+13. ÉTAT PUBLIC
 ===================================================== */
 
 AITHER_AUTH.syncPublicState = function () {
 
-    window.AITHER = window.AITHER || {};
+window.AITHER = window.AITHER || {};  
 
-    window.AITHER.user = this.user;
-    window.AITHER.profile = this.profile;
+window.AITHER.user = this.user;  
+window.AITHER.profile = this.profile;  
 
-    window.AITHER.Auth = {
+window.AITHER.Auth = {  
 
-        init: () => this.init(),
+    init: () => this.init(),  
 
-        signOut: () => this.signOut(),
+    signOut: () => this.signOut(),  
 
-        getUser: () => this.user,
+    getUser: () => this.user,  
 
-        getProfile: () => this.profile,
+    getProfile: () => this.profile,  
 
-        getClient: () => this.supabase
-
-    };
+    getClient: () => this.supabase  
 
 };
 
+};
 
 /* =====================================================
-   14. INTERFACE PROFIL
+14. INTERFACE PROFIL
 ===================================================== */
 
 AITHER_AUTH.updateProfileInterface = function () {
 
-    if (!this.user) return;
+if (!this.user) return;  
 
-    const email = this.user.email || "";
+const email = this.user.email || "";  
 
-    const displayName =
-        this.profile?.display_name ||
-        this.user.user_metadata?.display_name ||
-        email.split("@")[0] ||
-        "Utilisateur";
+const displayName =  
+    this.profile?.display_name ||  
+    this.user.user_metadata?.display_name ||  
+    email.split("@")[0] ||  
+    "Utilisateur";  
 
-    const plan =
-        this.profile?.plan || "FREE";
+const plan =  
+    this.profile?.plan || "FREE";  
 
-    const avatar =
-        displayName.trim().charAt(0).toUpperCase() || "A";
+const avatar =  
+    displayName.trim().charAt(0).toUpperCase() || "A";  
 
-    const elements = {
+const elements = {  
 
-        profileName: displayName,
-        profilePlan: "Forfait " + plan,
+    profileName: displayName,  
+    profilePlan: "Forfait " + plan,  
 
-        menuProfileName: displayName,
-        menuProfileEmail: email,
+    menuProfileName: displayName,  
+    menuProfileEmail: email,  
 
-        profileAvatar: avatar
+    profileAvatar: avatar  
 
-    };
+};  
 
-    Object.entries(elements).forEach(([id, value]) => {
+Object.entries(elements).forEach(([id, value]) => {  
 
-        const element = document.getElementById(id);
+    const element = document.getElementById(id);  
 
-        if (element) {
-            element.textContent = value;
-        }
+    if (element) {  
+        element.textContent = value;  
+    }  
 
-    });
+});  
 
-    const welcomeUser =
-        document.getElementById("welcomeUser");
+const welcomeUser =  
+    document.getElementById("welcomeUser");  
 
-    if (welcomeUser) {
-        welcomeUser.textContent = displayName;
-    }
+if (welcomeUser) {  
+    welcomeUser.textContent = displayName;  
+}
 
 };
 
-
 /* =====================================================
-   15. AFFICHER L'APPLICATION
+15. AFFICHER L'APPLICATION
 ===================================================== */
 
 AITHER_AUTH.showApplication = function () {
 
-    const app = document.getElementById("app");
+const app = document.getElementById("app");  
 
-    if (app) {
-        app.style.display = "";
-    }
+if (app) {  
+    app.style.display = "";  
+}  
 
-    if (this.elements.screen) {
-        this.elements.screen.classList.add("hidden");
-    }
+if (this.elements.screen) {  
+    this.elements.screen.classList.add("hidden");  
+}  
 
-    this.updateProfileInterface();
+this.updateProfileInterface();  
 
-    document.dispatchEvent(
-        new CustomEvent("aither:authenticated", {
+document.dispatchEvent(  
+    new CustomEvent("aither:authenticated", {  
 
-            detail: {
-                user: this.user,
-                profile: this.profile
-            }
+        detail: {  
+            user: this.user,  
+            profile: this.profile  
+        }  
 
-        })
-    );
+    })  
+);
 
 };
 
-
 /* =====================================================
-   16. AFFICHER L'AUTHENTIFICATION
+16. AFFICHER L'AUTHENTIFICATION
 ===================================================== */
 
 AITHER_AUTH.showAuthScreen = function () {
 
-    const app = document.getElementById("app");
+const app = document.getElementById("app");  
 
-    if (app) {
-        app.style.display = "none";
-    }
+if (app) {  
+    app.style.display = "none";  
+}  
 
-    if (this.elements.screen) {
-        this.elements.screen.classList.remove("hidden");
-    }
+if (this.elements.screen) {  
+    this.elements.screen.classList.remove("hidden");  
+}
 
 };
 
-
 /* =====================================================
-   17. DÉCONNEXION
+17. DÉCONNEXION
 ===================================================== */
 
 AITHER_AUTH.signOut = async function () {
 
-    if (!this.supabase || this.signingOut) return;
+if (!this.supabase || this.signingOut) return;  
 
-    this.signingOut = true;
+this.signingOut = true;  
 
-    try {
+try {  
 
-        const { error } =
-            await this.supabase.auth.signOut();
+    const { error } =  
+        await this.supabase.auth.signOut();  
 
-        if (error) throw error;
+    if (error) throw error;  
 
-        this.user = null;
-        this.profile = null;
+    this.user = null;  
+    this.profile = null;  
 
-        this.syncPublicState();
+    this.syncPublicState();  
 
-        this.elements.form.reset();
+    this.elements.form.reset();  
 
-        this.setMode("login");
+    this.setMode("login");  
 
-        this.showAuthScreen();
+    this.showAuthScreen();  
 
-        this.clearFeedback();
+    this.clearFeedback();  
 
-    } catch (error) {
+} catch (error) {  
 
-        console.error(
-            "AITHER SignOut Error:",
-            error
-        );
+    console.error(  
+        "AITHER SignOut Error:",  
+        error  
+    );  
 
-        this.showFeedback(
-            "Impossible de vous déconnecter. Réessayez."
-        );
+    this.showFeedback(  
+        "Impossible de vous déconnecter. Réessayez."  
+    );  
 
-    } finally {
+} finally {  
 
-        this.signingOut = false;
+    this.signingOut = false;  
 
-    }
+}
 
 };
 
-
 /* =====================================================
-   18. TRADUCTION DES ERREURS
+18. TRADUCTION DES ERREURS
 ===================================================== */
 
 AITHER_AUTH.translateError = function (error) {
 
-    const message =
-        String(error?.message || "").toLowerCase();
+const message =  
+    String(error?.message || "").toLowerCase();  
 
-    if (message.includes("invalid login credentials")) {
-        return "Adresse email ou mot de passe incorrect.";
-    }
+if (message.includes("invalid login credentials")) {  
+    return "Adresse email ou mot de passe incorrect.";  
+}  
 
-    if (message.includes("user already registered")) {
-        return "Cette adresse email possède déjà un compte.";
-    }
+if (message.includes("user already registered")) {  
+    return "Cette adresse email possède déjà un compte.";  
+}  
 
-    if (message.includes("password should be")) {
-        return "Le mot de passe ne respecte pas les exigences de sécurité.";
-    }
+if (message.includes("password should be")) {  
+    return "Le mot de passe ne respecte pas les exigences de sécurité.";  
+}  
 
-    if (message.includes("email not confirmed")) {
-        return "Veuillez confirmer votre adresse email avant de vous connecter.";
-    }
+if (message.includes("email not confirmed")) {  
+    return "Veuillez confirmer votre adresse email avant de vous connecter.";  
+}  
 
-    if (message.includes("email rate limit")) {
-        return "Trop d'emails ont été envoyés. Réessayez plus tard.";
-    }
+if (message.includes("email rate limit")) {  
+    return "Trop d'emails ont été envoyés. Réessayez plus tard.";  
+}  
 
-    if (
-        message.includes("error sending") ||
-        message.includes("not authorized")
-    ) {
-        return "L'email n'a pas pu être envoyé. Vérifiez la configuration email Supabase.";
-    }
+if (  
+    message.includes("error sending") ||  
+    message.includes("not authorized")  
+) {  
+    return "L'email n'a pas pu être envoyé. Vérifiez la configuration email Supabase.";  
+}  
 
-    if (
-        message.includes("signups not allowed") ||
-        message.includes("signups are disabled")
-    ) {
-        return "Les inscriptions sont désactivées pour le moment.";
-    }
+if (  
+    message.includes("signups not allowed") ||  
+    message.includes("signups are disabled")  
+) {  
+    return "Les inscriptions sont désactivées pour le moment.";  
+}  
 
-    if (message.includes("rate limit")) {
-        return "Trop de tentatives. Veuillez patienter.";
-    }
+if (message.includes("rate limit")) {  
+    return "Trop de tentatives. Veuillez patienter.";  
+}  
 
-    if (
-        message.includes("network") ||
-        message.includes("fetch")
-    ) {
-        return "Impossible de joindre Supabase. Vérifiez votre connexion.";
-    }
+if (  
+    message.includes("network") ||  
+    message.includes("fetch")  
+) {  
+    return "Impossible de joindre Supabase. Vérifiez votre connexion.";  
+}  
 
-    return error?.message ||
-        "Une erreur est survenue. Vérifiez vos informations et réessayez.";
+return error?.message ||  
+    "Une erreur est survenue. Vérifiez vos informations et réessayez.";
 
 };
 
-
 /* =====================================================
-   19. VÉRIFIER LA SESSION
+19. VÉRIFIER LA SESSION
 ===================================================== */
 
 AITHER_AUTH.checkSession = async function () {
 
-    const { data, error } =
-        await this.supabase.auth.getSession();
+const { data, error } =  
+    await this.supabase.auth.getSession();  
 
-    if (error) throw error;
+if (error) throw error;  
 
-    if (data.session?.user) {
+if (data.session?.user) {  
 
-        await this.loadProfile(data.session.user);
+    await this.loadProfile(data.session.user);  
 
-        this.showApplication();
+    this.showApplication();  
 
-    } else {
+} else {  
 
-        this.user = null;
-        this.profile = null;
+    this.user = null;  
+    this.profile = null;  
 
-        this.syncPublicState();
+    this.syncPublicState();  
 
-        this.showAuthScreen();
+    this.showAuthScreen();  
 
-    }
+}
 
 };
 
-
 /* =====================================================
-   20. ÉCOUTER LES CHANGEMENTS D'AUTHENTIFICATION
+20. ÉCOUTER LES CHANGEMENTS D'AUTHENTIFICATION
 ===================================================== */
 
 AITHER_AUTH.listenAuthChanges = function () {
 
-    if (this.authSubscription) return;
+if (this.authSubscription) return;  
 
-    const { data } =
-        this.supabase.auth.onAuthStateChange(
-            (event, session) => {
+const { data } =  
+    this.supabase.auth.onAuthStateChange(  
+        (event, session) => {  
 
-                if (event === "SIGNED_OUT") {
+            if (event === "SIGNED_OUT") {  
 
-                    this.user = null;
-                    this.profile = null;
+                this.user = null;  
+                this.profile = null;  
 
-                    this.syncPublicState();
+                this.syncPublicState();  
 
-                    this.showAuthScreen();
+                this.showAuthScreen();  
 
-                    return;
+                return;  
 
-                }
+            }  
 
-                if (event === "PASSWORD_RECOVERY") {
+            if (event === "PASSWORD_RECOVERY") {  
 
-                    this.user = session?.user || null;
+                this.user = session?.user || null;  
 
-                    this.setMode("reset");
+                this.syncPublicState();  
 
-                    this.showAuthScreen();
+                this.setMode("reset");  
 
-                    this.showFeedback(
-                        "Vous pouvez maintenant choisir un nouveau mot de passe.",
-                        "success"
-                    );
+                this.showAuthScreen();  
 
-                    return;
+                this.showFeedback(  
+                    "Vous pouvez maintenant choisir un nouveau mot de passe.",  
+                    "success"  
+                );  
 
-                }
+                return;  
 
-                if (
-                    event === "SIGNED_IN" &&
-                    session?.user
-                ) {
+            }  
 
-                    this.user = session.user;
+            if (  
+                event === "SIGNED_IN" &&  
+                session?.user  
+            ) {  
 
-                    this.syncPublicState();
+                this.user = session.user;  
 
-                }
+                this.syncPublicState();  
 
-                if (
-                    event === "TOKEN_REFRESHED" &&
-                    session?.user
-                ) {
+            }  
 
-                    this.user = session.user;
+            if (  
+                event === "TOKEN_REFRESHED" &&  
+                session?.user  
+            ) {  
 
-                    this.syncPublicState();
+                this.user = session.user;  
 
-                }
+                this.syncPublicState();  
 
-            }
-        );
+            }  
 
-    this.authSubscription =
-        data?.subscription || null;
+        }  
+    );  
+
+this.authSubscription =  
+    data?.subscription || null;
 
 };
 
-
 /* =====================================================
-   21. ERREUR D'INITIALISATION
+21. ERREUR D'INITIALISATION
 ===================================================== */
 
 AITHER_AUTH.showInitializationError = function () {
 
-    const existing =
-        document.getElementById("authSystemError");
+const existing =  
+    document.getElementById("authSystemError");  
 
-    if (existing) return;
+if (existing) return;  
 
-    const container = document.createElement("div");
+const container = document.createElement("div");  
 
-    container.id = "authSystemError";
-    container.className = "auth-system-error";
+container.id = "authSystemError";  
+container.className = "auth-system-error";  
 
-    const message = document.createElement("p");
+const message = document.createElement("p");  
 
-    message.textContent =
-        "AITHER ne peut pas initialiser le service d'authentification. Vérifiez votre connexion et réessayez.";
+message.textContent =  
+    "AITHER ne peut pas initialiser le service d'authentification. Vérifiez votre connexion et réessayez.";  
 
-    const retry = document.createElement("button");
+const retry = document.createElement("button");  
 
-    retry.type = "button";
-    retry.textContent = "Réessayer";
+retry.type = "button";  
+retry.textContent = "Réessayer";  
 
-    retry.addEventListener("click", async () => {
+retry.addEventListener("click", async () => {  
 
-        container.remove();
+    container.remove();  
 
-        this.initialized = false;
+    this.initialized = false;  
 
-        await this.init();
+    await this.init();  
 
-    });
+});  
 
-    container.append(message, retry);
+container.append(message, retry);  
 
-    document.body.appendChild(container);
+document.body.appendChild(container);
 
 };
 
-
 /* =====================================================
-   22. INITIALISATION GÉNÉRALE
+22. INITIALISATION GÉNÉRALE
 ===================================================== */
 
 AITHER_AUTH.init = async function () {
 
-    if (this.initialized || this.initializing) return;
+if (this.initialized || this.initializing) return;  
 
-    this.initializing = true;
+this.initializing = true;  
 
-    try {
+try {  
 
-        if (document.readyState === "loading") {
+    if (document.readyState === "loading") {  
 
-            await new Promise(resolve => {
+        await new Promise(resolve => {  
 
-                document.addEventListener(
-                    "DOMContentLoaded",
-                    resolve,
-                    { once: true }
-                );
+            document.addEventListener(  
+                "DOMContentLoaded",  
+                resolve,  
+                { once: true }  
+            );  
 
-            });
+        });  
 
-        }
+    }  
 
-        const app = document.getElementById("app");
+    const app = document.getElementById("app");  
 
-        if (app) {
-            app.style.display = "none";
-        }
+    if (app) {  
+        app.style.display = "none";  
+    }  
 
-        this.initClient();
+    this.initClient();  
 
-        this.createScreen();
+    this.createScreen();  
 
-        this.setMode("login");
+    this.setMode("login");  
 
-        this.showAuthScreen();
+    this.showAuthScreen();  
 
-        this.listenAuthChanges();
+    this.listenAuthChanges();  
 
-        await this.checkSession();
+    await this.checkSession();  
 
-        this.initialized = true;
+    this.initialized = true;  
 
-        console.log(
-            "AITHER Auth 1.3.0 : initialisé avec succès."
-        );
+    console.log(  
+        "AITHER Auth 1.3.1 : initialisé avec succès."  
+    );  
 
-    } catch (error) {
+} catch (error) {  
 
-        console.error(
-            "AITHER Auth Initialization Error:",
-            error
-        );
+    console.error(  
+        "AITHER Auth Initialization Error:",  
+        error  
+    );  
 
-        const app = document.getElementById("app");
+    const app = document.getElementById("app");  
 
-        if (app) {
-            app.style.display = "none";
-        }
+    if (app) {  
+        app.style.display = "none";  
+    }  
 
-        this.showInitializationError();
+    this.showInitializationError();  
 
-    } finally {
+} finally {  
 
-        this.initializing = false;
+    this.initializing = false;  
 
-    }
+}
 
 };
 
-
 /* =====================================================
-   23. API PUBLIQUE
+23. API PUBLIQUE
 ===================================================== */
 
 window.AITHER_AUTH = AITHER_AUTH;
@@ -1366,21 +1366,20 @@ window.AITHER = window.AITHER || {};
 
 window.AITHER.Auth = {
 
-    init: () => AITHER_AUTH.init(),
+init: () => AITHER_AUTH.init(),  
 
-    signOut: () => AITHER_AUTH.signOut(),
+signOut: () => AITHER_AUTH.signOut(),  
 
-    getUser: () => AITHER_AUTH.user,
+getUser: () => AITHER_AUTH.user,  
 
-    getProfile: () => AITHER_AUTH.profile,
+getProfile: () => AITHER_AUTH.profile,  
 
-    getClient: () => AITHER_AUTH.supabase
+getClient: () => AITHER_AUTH.supabase
 
 };
 
-
 /* =====================================================
-   24. DÉMARRAGE
+24. DÉMARRAGE
 ===================================================== */
 
 AITHER_AUTH.init();
