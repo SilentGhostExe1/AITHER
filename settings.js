@@ -1,61 +1,99 @@
+
 /* =====================================================
    AITHER — SETTINGS
-   Account & Application Settings
-   Version 2.0.0
-===================================================== */
+   Version 2.3.0
+
+   Account Management
+   Preferences
+   Subscription
+   Data Management
+   Security
+   Account Deletion
+   PWA Installation
+   Update Management
+   Support / Legal
+
+   Dynamic Settings Interface
+   No additional HTML required
+   ===================================================== */
 
 "use strict";
 
-(function () {
+window.AITHER = window.AITHER || {};
 
-    const AITHER = window.AITHER || (window.AITHER = {});
-
-
-    /* =====================================================
-       CONFIGURATION
-    ===================================================== */
+window.AITHER.Settings = (() => {
 
     const CONFIG = {
-
         company: "AITHER",
         assistant: "NEXORA ONE",
-
-        // Version affichée si /version.json est introuvable.
         appVersion: "1.2.3",
-
-        // Fichier qui contient la version publiée en ligne.
         versionUrl: "/version.json",
-
-        // Vérification automatique des mises à jour (en millisecondes).
         checkEveryMs: 10 * 60 * 1000,
-
-        // Laisse "" pour masquer la ligne correspondante.
         supportEmail: "",
         termsUrl: "",
         privacyUrl: "",
-
-        // Nom de la fonction Supabase (RPC) qui supprime le compte.
-        // Mets null pour masquer le bouton « Supprimer mon compte ».
         deleteAccountRpc: "delete_my_account"
-
     };
 
     const PREFS_KEY = "aither_settings_v1";
 
     const DEFAULT_PREFS = {
-        textSize: "normal",
+        fontSize: "medium",
         enterToSend: true,
-        showSuggestions: true,
-        reduceMotion: Boolean(
-            window.matchMedia &&
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        )
+        suggestions: true,
+        reduceMotion: false
     };
 
+    let prefs = { ...DEFAULT_PREFS };
+    let deferredInstallPrompt = null;
+    let updateTimer = null;
+    let runningVersion = CONFIG.appVersion;
+    let remoteVersion = null;
+    let currentDisplayName = null;
+    let initialized = false;
+
+    const $ = (selector, root = document) =>
+        root.querySelector(selector);
+
+    const $$ = (selector, root = document) =>
+        [...root.querySelectorAll(selector)];
+
+    function getClient() {
+        return window.AITHER?.Auth?.getClient?.() || null;
+    }
+
+    function getUser() {
+        return window.AITHER?.Auth?.getUser?.() || null;
+    }
+
+    function safeText(value) {
+        return String(value ?? "")
+            .replace(/[&<>"']/g, char => ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#039;"
+            })[char]);
+    }
+
+    function notify(message, type = "info") {
+        if (typeof window.showToast === "function") {
+            window.showToast(message, type);
+            return;
+        }
+
+        if (typeof window.AITHER?.Toast?.show === "function") {
+            window.AITHER.Toast.show(message, type);
+            return;
+        }
+
+        console.log(`[AITHER Settings] ${message}`);
+    }
 
     /* =====================================================
-       OUTILS
-    ===================================================== */
+       PREFERENCES
+       ===================================================== */
 
     function loadPrefs() {
         try {
@@ -63,2000 +101,1684 @@
                 localStorage.getItem(PREFS_KEY) || "{}"
             );
 
-            return {
+            prefs = {
                 ...DEFAULT_PREFS,
-                ...(saved && typeof saved === "object" ? saved : {})
+                ...saved
             };
 
-        } catch (error) {
-            return { ...DEFAULT_PREFS };
+            if (!["small", "medium", "large"].includes(prefs.fontSize)) {
+                prefs.fontSize = "medium";
+            }
+
+        } catch {
+            prefs = { ...DEFAULT_PREFS };
         }
+
+        return prefs;
     }
 
-    function savePrefs(prefs) {
-        try {
-            localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-        } catch (error) {
-            console.error("AITHER Settings Storage:", error);
-        }
+    function savePrefs() {
+        localStorage.setItem(
+            PREFS_KEY,
+            JSON.stringify(prefs)
+        );
+
+        applyPrefs();
+
+        window.dispatchEvent(
+            new CustomEvent("aither:preferences-change", {
+                detail: { ...prefs }
+            })
+        );
     }
 
-    function setText(id, value) {
-        const element = document.getElementById(id);
+    function applyPrefs() {
+        document.documentElement.dataset.fontSize =
+            prefs.fontSize;
 
-        if (element) {
-            element.textContent = value;
-        }
+        document.documentElement.classList.toggle(
+            "reduce-motion",
+            Boolean(prefs.reduceMotion)
+        );
+
+        document.documentElement.classList.toggle(
+            "hide-suggestions",
+            !prefs.suggestions
+        );
     }
 
-    function getClient() {
-        return AITHER.Auth?.getClient?.() || null;
+    function setPreference(key, value) {
+        if (!(key in DEFAULT_PREFS)) return;
+
+        prefs[key] = value;
+        savePrefs();
+        renderSettings();
     }
 
+    function getPreferences() {
+        return { ...prefs };
+    }
 
     /* =====================================================
-       PARAMÈTRES
-    ===================================================== */
+       MODEL
+       ===================================================== */
 
-    const Settings = {
+    function getAssistantName() {
+        const modelId =
+            window.AITHER?.ModelSelector?.getSelectedModel?.()
+            || localStorage.getItem("aither_selected_model")
+            || "nexora-one";
 
-        initialized: false,
-        modal: null,
-        prefs: loadPrefs(),
+        return modelId === "nexora-omni"
+            ? "NEXORA OMNI V1"
+            : "NEXORA ONE";
+    }
 
-        installPrompt: null,
+    /* =====================================================
+       DYNAMIC SETTINGS INTERFACE
+       ===================================================== */
 
-        ready: null,
-        runningVersion: CONFIG.appVersion,
-        availableVersion: null,
-        availableNotes: "",
-        bannerDismissed: false,
-        lastCheck: null,
-        checkTimer: null,
+    function injectStyles() {
+        if ($("#aitherSettingsStyles")) return;
 
+        const style = document.createElement("style");
+        style.id = "aitherSettingsStyles";
 
-        /* -------------------------------------------------
-           Initialisation
-        ------------------------------------------------- */
+        style.textContent = `
+            #settingsModal {
+                position: fixed;
+                inset: 0;
+                z-index: 9999;
+                display: none;
+                align-items: center;
+                justify-content: center;
+                padding: 18px;
+                background: rgba(0,0,0,.72);
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
+            }
 
-        init() {
-            if (this.initialized) return;
+            #settingsModal.active {
+                display: flex;
+            }
 
-            this.initialized = true;
+            .aither-settings-window {
+                width: min(760px, 100%);
+                max-height: min(850px, 92vh);
+                overflow: hidden;
+                display: flex;
+                flex-direction: column;
+                background: #111217;
+                color: #f4f4f6;
+                border: 1px solid rgba(255,255,255,.09);
+                border-radius: 20px;
+                box-shadow: 0 25px 90px rgba(0,0,0,.5);
+                font-family: inherit;
+            }
 
-            this.createStyles();
-            this.createModal();
-            this.createBanner();
-            this.renderHelpLinks();
-            this.applyPreferences();
-            this.bindEvents();
-            this.initInstall();
-            this.initUpdates();
-        },
+            .aither-settings-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 22px 24px;
+                border-bottom: 1px solid rgba(255,255,255,.08);
+            }
 
+            .aither-settings-heading {
+                font-size: 20px;
+                font-weight: 700;
+                margin: 0;
+            }
 
-        /* -------------------------------------------------
-           Styles
-        ------------------------------------------------- */
+            .aither-settings-subheading {
+                margin-top: 5px;
+                color: #92939d;
+                font-size: 12px;
+            }
 
-        createStyles() {
+            .aither-settings-close {
+                width: 36px;
+                height: 36px;
+                border: 0;
+                border-radius: 10px;
+                background: rgba(255,255,255,.07);
+                color: #fff;
+                font-size: 21px;
+                cursor: pointer;
+            }
 
-            if (document.getElementById("aitherSettingsStyles")) return;
+            .aither-settings-body {
+                overflow-y: auto;
+                padding: 22px 24px 28px;
+            }
 
-            const style = document.createElement("style");
+            .aither-settings-section {
+                margin-bottom: 27px;
+            }
 
-            style.id = "aitherSettingsStyles";
+            .aither-settings-section h3 {
+                margin: 0 0 13px;
+                font-size: 13px;
+                color: #a9aab5;
+                text-transform: uppercase;
+                letter-spacing: .09em;
+            }
 
-            style.textContent = `
-                .aither-settings-overlay {
-                    position: fixed;
-                    inset: 0;
-                    z-index: 10000;
-                    display: none;
-                    align-items: center;
-                    justify-content: center;
-                    padding: 18px;
-                    background: rgba(0,0,0,.72);
-                    backdrop-filter: blur(8px);
+            .aither-settings-card {
+                padding: 16px;
+                margin-bottom: 10px;
+                border: 1px solid rgba(255,255,255,.08);
+                border-radius: 13px;
+                background: rgba(255,255,255,.025);
+            }
+
+            .aither-settings-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 16px;
+            }
+
+            .aither-settings-info {
+                min-width: 0;
+                flex: 1;
+            }
+
+            .aither-settings-label {
+                display: block;
+                font-size: 14px;
+                font-weight: 600;
+                color: #f2f2f5;
+            }
+
+            .aither-settings-description {
+                display: block;
+                margin-top: 5px;
+                color: #92939d;
+                font-size: 12px;
+                line-height: 1.5;
+            }
+
+            .aither-settings-button {
+                border: 1px solid rgba(255,255,255,.12);
+                border-radius: 9px;
+                padding: 9px 13px;
+                background: rgba(255,255,255,.07);
+                color: #fff;
+                font: inherit;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+
+            .aither-settings-button:hover {
+                background: rgba(255,255,255,.13);
+            }
+
+            .aither-settings-button.primary {
+                background: #7555e8;
+                border-color: #7555e8;
+            }
+
+            .aither-settings-button.danger {
+                color: #ff7777;
+                border-color: rgba(255,90,90,.25);
+                background: rgba(255,70,70,.07);
+            }
+
+            .aither-settings-input,
+            .aither-settings-select {
+                width: 100%;
+                margin-top: 10px;
+                padding: 11px 12px;
+                border-radius: 9px;
+                border: 1px solid rgba(255,255,255,.12);
+                background: #191a21;
+                color: #fff;
+                font: inherit;
+                font-size: 13px;
+                outline: none;
+            }
+
+            .aither-settings-input:focus,
+            .aither-settings-select:focus {
+                border-color: #8063ed;
+            }
+
+            .aither-settings-toggle {
+                width: 42px;
+                height: 23px;
+                appearance: none;
+                -webkit-appearance: none;
+                flex-shrink: 0;
+                border-radius: 20px;
+                background: #41424b;
+                position: relative;
+                cursor: pointer;
+                transition: background .2s;
+            }
+
+            .aither-settings-toggle::after {
+                content: "";
+                position: absolute;
+                top: 3px;
+                left: 3px;
+                width: 17px;
+                height: 17px;
+                border-radius: 50%;
+                background: white;
+                transition: transform .2s;
+            }
+
+            .aither-settings-toggle:checked {
+                background: #7959e8;
+            }
+
+            .aither-settings-toggle:checked::after {
+                transform: translateX(19px);
+            }
+
+            .aither-settings-danger {
+                border-color: rgba(255,90,90,.18);
+            }
+
+            .aither-settings-footer {
+                padding: 14px 24px;
+                border-top: 1px solid rgba(255,255,255,.08);
+                color: #777984;
+                font-size: 11px;
+                text-align: center;
+            }
+
+            .aither-settings-badge {
+                display: inline-block;
+                padding: 5px 9px;
+                border-radius: 20px;
+                background: rgba(125,95,235,.14);
+                color: #b5a2ff;
+                font-size: 11px;
+                font-weight: 700;
+            }
+
+            .aither-settings-muted {
+                color: #92939d;
+                font-size: 12px;
+            }
+
+            #aitherUpdateBanner {
+                display: none;
+                position: fixed;
+                z-index: 9998;
+                top: 15px;
+                left: 50%;
+                transform: translateX(-50%);
+                width: min(460px, calc(100% - 30px));
+                padding: 13px 15px;
+                border-radius: 12px;
+                background: #25202f;
+                border: 1px solid rgba(150,120,255,.35);
+                color: white;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+            }
+
+            #aitherUpdateBanner.visible {
+                display: flex;
+            }
+
+            @media(max-width:600px) {
+                #settingsModal {
+                    padding: 0;
+                    align-items: flex-end;
                 }
 
-                .aither-settings-overlay.active {
-                    display: flex;
-                }
-
-                .aither-settings-panel {
+                .aither-settings-window {
                     width: 100%;
-                    max-width: 500px;
-                    max-height: 90vh;
-                    max-height: 90dvh;
-                    overflow-y: auto;
-                    overscroll-behavior: contain;
-                    padding: 25px;
-                    border: 1px solid rgba(255,255,255,.09);
-                    border-radius: 20px;
-                    background: #151519;
-                    color: #f5f5f7;
-                    box-shadow: 0 25px 80px rgba(0,0,0,.45);
-                    font-family: inherit;
+                    max-height: 94vh;
+                    border-radius: 20px 20px 0 0;
                 }
 
                 .aither-settings-header {
-                    display: flex;
-                    align-items: flex-start;
-                    justify-content: space-between;
-                    margin-bottom: 25px;
+                    padding: 19px;
                 }
 
-                .aither-settings-label {
-                    color: #a78bfa;
-                    font-size: 11px;
-                    font-weight: 800;
-                    letter-spacing: 2px;
-                }
-
-                .aither-settings-header h2 {
-                    margin: 6px 0 0;
-                    font-size: 25px;
-                }
-
-                .aither-settings-close {
-                    width: 36px;
-                    height: 36px;
-                    border: 0;
-                    border-radius: 10px;
-                    background: #25252b;
-                    color: white;
-                    font-size: 25px;
-                    cursor: pointer;
-                }
-
-                .aither-settings-section {
-                    padding: 18px 0;
-                    border-top: 1px solid rgba(255,255,255,.08);
-                }
-
-                .aither-settings-section h3 {
-                    margin: 0 0 15px;
-                    font-size: 14px;
-                    color: #c5c5ce;
-                }
-
-                .aither-settings-account {
-                    display: flex;
-                    align-items: center;
-                    gap: 13px;
-                }
-
-                .aither-settings-avatar {
-                    width: 45px;
-                    height: 45px;
-                    flex: 0 0 auto;
-                    display: grid;
-                    place-items: center;
-                    border-radius: 14px;
-                    background: #29233c;
-                    color: #c4b5fd;
-                    font-size: 19px;
-                    font-weight: 700;
-                }
-
-                .aither-settings-account-info {
-                    display: flex;
-                    flex-direction: column;
-                    gap: 5px;
-                    min-width: 0;
-                }
-
-                .aither-settings-account-info strong {
-                    font-size: 14px;
-                }
-
-                .aither-settings-account-info span {
-                    color: #9999a5;
-                    font-size: 12px;
-                    overflow-wrap: anywhere;
-                }
-
-                .aither-settings-field-label {
-                    display: block;
-                    margin-top: 16px;
-                    color: #9999a5;
-                    font-size: 12px;
-                }
-
-                .aither-settings-field {
-                    display: flex;
-                    gap: 8px;
-                    margin-top: 8px;
-                }
-
-                .aither-settings-input {
-                    flex: 1;
-                    min-width: 0;
-                    padding: 10px 12px;
-                    border: 1px solid rgba(255,255,255,.1);
-                    border-radius: 10px;
-                    background: #1c1c22;
-                    color: #f5f5f7;
-                    font: inherit;
-                    font-size: 16px;
-                }
-
-                .aither-settings-input:focus {
-                    outline: none;
-                    border-color: #8b5cf6;
-                }
-
-                .aither-settings-small-button {
-                    flex: 0 0 auto;
-                    padding: 10px 14px;
-                    border: 0;
-                    border-radius: 10px;
-                    background: #8b5cf6;
-                    color: white;
-                    font-size: 12px;
-                    font-weight: 700;
-                    cursor: pointer;
-                }
-
-                .aither-settings-plan {
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 12px;
-                    padding: 15px;
-                    border: 1px solid rgba(255,255,255,.08);
-                    border-radius: 13px;
-                    background: #1c1c22;
-                }
-
-                .aither-settings-plan > div {
-                    display: flex;
-                    flex-direction: column;
-                    gap: 6px;
-                }
-
-                .aither-settings-muted {
-                    color: #9999a5;
-                    font-size: 12px;
-                }
-
-                .aither-settings-plan strong {
-                    color: #c4b5fd;
-                    font-size: 17px;
-                }
-
-                .aither-settings-plan button {
-                    padding: 10px 13px;
-                    border: 0;
-                    border-radius: 9px;
-                    background: #8b5cf6;
-                    color: white;
-                    font-size: 12px;
-                    font-weight: 700;
-                    cursor: pointer;
-                }
-
-                .aither-settings-block-label {
-                    display: block;
-                    margin-bottom: 9px;
-                    color: #ededf2;
-                    font-size: 13px;
-                }
-
-                .aither-segmented {
-                    display: flex;
-                    gap: 4px;
-                    padding: 4px;
-                    border-radius: 11px;
-                    background: #1c1c22;
-                }
-
-                .aither-segmented button {
-                    flex: 1;
-                    padding: 9px 6px;
-                    border: 0;
-                    border-radius: 8px;
-                    background: transparent;
-                    color: #aaaab5;
-                    font-size: 12px;
-                    font-weight: 600;
-                    cursor: pointer;
-                }
-
-                .aither-segmented button.active {
-                    background: #8b5cf6;
-                    color: white;
-                }
-
-                .aither-settings-toggle-row {
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 14px;
-                    padding: 12px 0 0;
-                }
-
-                .aither-settings-toggle-row > div {
-                    display: flex;
-                    flex-direction: column;
-                    gap: 3px;
-                    min-width: 0;
-                }
-
-                .aither-settings-toggle-row span {
-                    color: #ededf2;
-                    font-size: 13px;
-                }
-
-                .aither-settings-toggle-row small {
-                    color: #8f8f9b;
-                    font-size: 11.5px;
-                    line-height: 1.4;
-                }
-
-                .aither-switch {
-                    position: relative;
-                    flex: 0 0 auto;
-                    width: 44px;
-                    height: 26px;
-                    border: 0;
-                    border-radius: 13px;
-                    background: #3a3a44;
-                    cursor: pointer;
-                    transition: background .2s;
-                }
-
-                .aither-switch::after {
-                    content: "";
-                    position: absolute;
-                    top: 3px;
-                    left: 3px;
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: white;
-                    transition: transform .2s;
-                }
-
-                .aither-switch[aria-checked="true"] {
-                    background: #8b5cf6;
-                }
-
-                .aither-switch[aria-checked="true"]::after {
-                    transform: translateX(18px);
-                }
-
-                .aither-settings-action {
-                    width: 100%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    padding: 13px 0;
-                    border: 0;
-                    background: transparent;
-                    color: #ededf2;
-                    font: inherit;
-                    font-size: 13px;
-                    text-align: left;
-                    text-decoration: none;
-                    cursor: pointer;
-                }
-
-                .aither-settings-action span:last-child {
-                    color: #9999a5;
-                    font-size: 20px;
-                }
-
-                .aither-settings-feedback {
-                    min-height: 0;
-                    margin: 8px 0 0;
-                    color: #b7a1ff;
-                    font-size: 12px;
-                    line-height: 1.5;
-                }
-
-                .aither-settings-feedback:empty {
-                    display: none;
-                }
-
-                .aither-settings-hint {
-                    margin: 10px 0 0;
-                    color: #8f8f9b;
-                    font-size: 11.5px;
-                    line-height: 1.5;
-                }
-
-                .aither-settings-row {
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 12px;
-                    padding: 7px 0;
-                    color: #aaaab5;
-                    font-size: 13px;
-                }
-
-                .aither-settings-row span:last-child {
-                    color: #f0f0f4;
-                }
-
-                .aither-settings-row-action {
-                    padding-bottom: 12px;
-                }
-
-                .aither-settings-row-action span:first-child {
-                    color: #ededf2;
-                }
-
-                .aither-settings-update {
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 12px;
-                    margin: 4px 0 10px;
-                    padding: 14px;
-                    border: 1px solid rgba(255,255,255,.08);
-                    border-radius: 13px;
-                    background: #1c1c22;
-                }
-
-                .aither-settings-update.available {
-                    border-color: rgba(139,92,246,.55);
-                    background: #1b1830;
-                }
-
-                .aither-settings-update > div {
-                    display: flex;
-                    flex-direction: column;
-                    gap: 4px;
-                    min-width: 0;
-                }
-
-                .aither-settings-update strong {
-                    font-size: 13px;
-                }
-
-                .aither-settings-update span {
-                    color: #9999a5;
-                    font-size: 12px;
-                    line-height: 1.4;
-                    overflow-wrap: anywhere;
-                }
-
-                .aither-settings-danger-button {
-                    width: 100%;
-                    padding: 12px;
-                    border: 1px solid rgba(255,100,100,.25);
-                    border-radius: 11px;
-                    background: transparent;
-                    color: #ff8585;
-                    font: inherit;
-                    font-size: 13px;
-                    font-weight: 700;
-                    cursor: pointer;
-                }
-
-                .aither-settings-logout {
-                    width: 100%;
-                    margin-top: 10px;
-                    padding: 13px;
-                    border: 1px solid rgba(255,100,100,.25);
-                    border-radius: 11px;
-                    background: rgba(255,70,70,.07);
-                    color: #ff8585;
-                    font-weight: 700;
-                    cursor: pointer;
+                .aither-settings-body {
+                    padding: 18px;
                 }
 
                 .aither-settings-footer {
-                    padding-top: 20px;
-                    color: #777782;
-                    font-size: 11px;
-                    line-height: 1.7;
-                    text-align: center;
+                    padding: 12px;
                 }
 
-                .aither-update-banner {
-                    position: fixed;
-                    left: 50%;
-                    top: calc(env(safe-area-inset-top, 0px) + 12px);
-                    z-index: 10001;
-                    width: calc(100% - 24px);
-                    max-width: 460px;
-                    display: none;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 12px;
-                    padding: 13px 14px;
-                    border: 1px solid rgba(139,92,246,.45);
-                    border-radius: 14px;
-                    background: #1b1830;
-                    color: #f5f5f7;
-                    box-shadow: 0 12px 40px rgba(0,0,0,.5);
-                    transform: translateX(-50%);
+                .aither-settings-row {
+                    align-items: flex-start;
                 }
 
-                .aither-update-banner.visible {
-                    display: flex;
+                .aither-settings-button {
+                    white-space: normal;
                 }
-
-                .aither-update-text {
-                    display: flex;
-                    flex-direction: column;
-                    gap: 3px;
-                    min-width: 0;
-                }
-
-                .aither-update-text strong {
-                    font-size: 13px;
-                }
-
-                .aither-update-text span {
-                    color: #b9b9c6;
-                    font-size: 12px;
-                    line-height: 1.4;
-                    overflow-wrap: anywhere;
-                }
-
-                .aither-update-buttons {
-                    display: flex;
-                    flex: 0 0 auto;
-                    gap: 6px;
-                }
-
-                .aither-update-buttons button {
-                    padding: 9px 11px;
-                    border: 0;
-                    border-radius: 9px;
-                    font-size: 12px;
-                    font-weight: 700;
-                    cursor: pointer;
-                }
-
-                .aither-update-later {
-                    background: #2a2a33;
-                    color: #d5d5de;
-                }
-
-                .aither-update-now {
-                    background: #8b5cf6;
-                    color: white;
-                }
-
-                body.aither-update-available #profileButton {
-                    position: relative;
-                }
-
-                body.aither-update-available #profileButton::after {
-                    content: "";
-                    position: absolute;
-                    top: 10px;
-                    right: 12px;
-                    width: 9px;
-                    height: 9px;
-                    border-radius: 50%;
-                    background: #8b5cf6;
-                    box-shadow: 0 0 0 3px rgba(139,92,246,.25);
-                }
-
-                body[data-aither-text-size="small"] .message-content,
-                body[data-aither-text-size="small"] .prompt-input {
-                    font-size: 14px !important;
-                }
-
-                body[data-aither-text-size="large"] .message-content,
-                body[data-aither-text-size="large"] .prompt-input {
-                    font-size: 18px !important;
-                }
-
-                body.aither-hide-suggestions .suggestions {
-                    display: none !important;
-                }
-
-                body.aither-reduce-motion *,
-                body.aither-reduce-motion *::before,
-                body.aither-reduce-motion *::after {
-                    animation-duration: .001ms !important;
-                    animation-iteration-count: 1 !important;
-                    transition-duration: .001ms !important;
-                    scroll-behavior: auto !important;
-                }
-
-                @media (max-width: 480px) {
-                    .aither-settings-panel {
-                        padding: 20px;
-                    }
-
-                    .aither-settings-plan,
-                    .aither-settings-update {
-                        align-items: flex-start;
-                        flex-direction: column;
-                    }
-
-                    .aither-update-banner {
-                        flex-direction: column;
-                        align-items: stretch;
-                    }
-
-                    .aither-update-buttons {
-                        justify-content: flex-end;
-                    }
-                }
-            `;
-
-            document.head.appendChild(style);
-        },
-
-
-        /* -------------------------------------------------
-           Fenêtre des paramètres
-        ------------------------------------------------- */
-
-        createModal() {
-
-            if (document.getElementById("aitherSettingsModal")) {
-                this.modal = document.getElementById("aitherSettingsModal");
-                return;
             }
+        `;
 
-            const modal = document.createElement("div");
+        document.head.appendChild(style);
+    }
 
-            modal.id = "aitherSettingsModal";
-            modal.className = "aither-settings-overlay";
+    function ensureModal() {
+        if ($("#settingsModal")) return;
 
-            modal.innerHTML = `
-                <div class="aither-settings-panel"
-                     role="dialog"
-                     aria-modal="true"
-                     aria-labelledby="aitherSettingsTitle">
+        const modal = document.createElement("div");
 
-                    <div class="aither-settings-header">
-                        <div>
-                            <span class="aither-settings-label">
-                                ${CONFIG.company}
-                            </span>
-                            <h2 id="aitherSettingsTitle">Paramètres</h2>
+        modal.id = "settingsModal";
+        modal.setAttribute("aria-hidden", "true");
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.setAttribute("aria-label", "Paramètres AITHER");
+
+        modal.innerHTML = `
+            <div class="aither-settings-window">
+
+                <div class="aither-settings-header">
+                    <div>
+                        <h2 class="aither-settings-heading">
+                            Paramètres
+                        </h2>
+                        <div class="aither-settings-subheading">
+                            Personnalise ton expérience AITHER
                         </div>
-
-                        <button
-                            type="button"
-                            class="aither-settings-close"
-                            data-aither-action="close"
-                            aria-label="Fermer"
-                        >×</button>
                     </div>
 
+                    <button
+                        type="button"
+                        class="aither-settings-close"
+                        data-settings-action="close"
+                        aria-label="Fermer"
+                    >×</button>
+                </div>
+
+                <div class="aither-settings-body">
 
                     <section class="aither-settings-section">
-                        <h3>Mon compte</h3>
+                        <h3>Compte</h3>
 
-                        <div class="aither-settings-account">
-                            <div class="aither-settings-avatar"
-                                 id="aitherSettingsAvatar">A</div>
-
-                            <div class="aither-settings-account-info">
-                                <strong id="aitherSettingsName">
-                                    Utilisateur
-                                </strong>
-
-                                <span id="aitherSettingsEmail">
-                                    Adresse e-mail non disponible
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Nom du profil
+                                    </span>
+                                    <span
+                                        class="aither-settings-description"
+                                        id="settingsDisplayName"
+                                    >Utilisateur</span>
+                                </div>
+                                <span class="aither-settings-badge">
+                                    AITHER
                                 </span>
                             </div>
-                        </div>
 
-                        <label class="aither-settings-field-label"
-                               for="aitherSettingsNameInput">
-                            Nom affiché
-                        </label>
-
-                        <div class="aither-settings-field">
                             <input
-                                type="text"
-                                id="aitherSettingsNameInput"
+                                id="editDisplayName"
                                 class="aither-settings-input"
-                                maxlength="40"
-                                autocomplete="nickname"
-                                placeholder="Votre nom"
+                                type="text"
+                                maxlength="60"
+                                placeholder="Ton nom d'affichage"
+                                autocomplete="name"
                             >
 
                             <button
+                                id="saveDisplayName"
+                                class="aither-settings-button primary"
                                 type="button"
-                                class="aither-settings-small-button"
-                                data-aither-action="save-name"
-                            >Enregistrer</button>
+                                style="margin-top:10px"
+                            >
+                                Enregistrer le nom
+                            </button>
+
+                            <span
+                                class="aither-settings-description"
+                                id="settingsEmail"
+                            ></span>
                         </div>
-
-                        <p class="aither-settings-feedback"
-                           id="aitherSettingsFeedback-account"></p>
                     </section>
-
 
                     <section class="aither-settings-section">
-                        <h3>Abonnement</h3>
+                        <h3>Intelligence artificielle</h3>
 
-                        <div class="aither-settings-plan">
-                            <div>
-                                <span class="aither-settings-muted">
-                                    Plan actuel
-                                </span>
-                                <strong id="aitherSettingsPlan">
-                                    FREE
-                                </strong>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Modèle sélectionné
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Modèle actuellement utilisé dans tes conversations
+                                    </span>
+                                </div>
+                                <span
+                                    class="aither-settings-badge"
+                                    id="settingsAssistant"
+                                >NEXORA ONE</span>
                             </div>
-
-                            <button
-                                type="button"
-                                data-aither-action="subscription"
-                            >
-                                Découvrir les offres
-                            </button>
                         </div>
                     </section>
-
 
                     <section class="aither-settings-section">
                         <h3>Préférences</h3>
 
-                        <span class="aither-settings-block-label">
-                            Taille du texte
-                        </span>
-
-                        <div class="aither-segmented"
-                             role="group"
-                             aria-label="Taille du texte">
-                            <button type="button"
-                                    data-aither-size="small">Petite</button>
-                            <button type="button"
-                                    data-aither-size="normal">Normale</button>
-                            <button type="button"
-                                    data-aither-size="large">Grande</button>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-label">
+                                Taille du texte
+                            </div>
+                            <select
+                                id="settingFontSize"
+                                class="aither-settings-select"
+                            >
+                                <option value="small">Petite</option>
+                                <option value="medium">Normale</option>
+                                <option value="large">Grande</option>
+                            </select>
                         </div>
 
-                        <div class="aither-settings-toggle-row">
-                            <div>
-                                <span>Envoyer avec Entrée</span>
-                                <small>
-                                    Désactivé : Entrée ajoute une ligne,
-                                    Ctrl + Entrée envoie le message.
-                                </small>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Envoyer avec Entrée
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Appuyer sur Entrée pour envoyer un message
+                                    </span>
+                                </div>
+                                <input
+                                    id="settingEnterToSend"
+                                    class="aither-settings-toggle"
+                                    type="checkbox"
+                                >
                             </div>
-
-                            <button type="button"
-                                    class="aither-switch"
-                                    role="switch"
-                                    aria-label="Envoyer avec Entrée"
-                                    data-aither-pref="enterToSend"></button>
                         </div>
 
-                        <div class="aither-settings-toggle-row">
-                            <div>
-                                <span>Suggestions sur l'accueil</span>
-                                <small>
-                                    Affiche les cartes de suggestions
-                                    sur l'écran d'accueil.
-                                </small>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Suggestions de conversation
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Afficher des suggestions sur l'écran d'accueil
+                                    </span>
+                                </div>
+                                <input
+                                    id="settingSuggestions"
+                                    class="aither-settings-toggle"
+                                    type="checkbox"
+                                >
                             </div>
-
-                            <button type="button"
-                                    class="aither-switch"
-                                    role="switch"
-                                    aria-label="Suggestions sur l'accueil"
-                                    data-aither-pref="showSuggestions"></button>
                         </div>
 
-                        <div class="aither-settings-toggle-row">
-                            <div>
-                                <span>Réduire les animations</span>
-                                <small>
-                                    Limite les mouvements de l'interface.
-                                </small>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Réduire les animations
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Limiter les animations de l'interface
+                                    </span>
+                                </div>
+                                <input
+                                    id="settingReduceMotion"
+                                    class="aither-settings-toggle"
+                                    type="checkbox"
+                                >
                             </div>
-
-                            <button type="button"
-                                    class="aither-switch"
-                                    role="switch"
-                                    aria-label="Réduire les animations"
-                                    data-aither-pref="reduceMotion"></button>
                         </div>
                     </section>
-
 
                     <section class="aither-settings-section">
-                        <h3>Données et confidentialité</h3>
+                        <h3>Abonnement et crédits</h3>
 
-                        <button
-                            type="button"
-                            class="aither-settings-action"
-                            data-aither-action="export-data"
-                        >
-                            <span>Exporter mes conversations</span>
-                            <span>›</span>
-                        </button>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Ton abonnement
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Consulte les informations de ton offre et de tes crédits
+                                    </span>
+                                </div>
 
-                        <button
-                            type="button"
-                            class="aither-settings-action"
-                            data-aither-action="clear-history"
-                        >
-                            <span>Effacer l'historique de cet appareil</span>
-                            <span>›</span>
-                        </button>
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="refresh-subscription"
+                                >
+                                    Actualiser
+                                </button>
+                            </div>
 
-                        <p class="aither-settings-feedback"
-                           id="aitherSettingsFeedback-data"></p>
+                            <p
+                                id="settingsSubscriptionStatus"
+                                class="aither-settings-muted"
+                            >
+                                Les informations seront chargées depuis ton compte.
+                            </p>
+
+                            <button
+                                class="aither-settings-button primary"
+                                type="button"
+                                data-settings-action="subscription"
+                            >
+                                Gérer mon abonnement
+                            </button>
+                        </div>
                     </section>
 
+                    <section class="aither-settings-section">
+                        <h3>Données et historique</h3>
+
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Exporter mes conversations
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Télécharger une copie JSON de l'historique local
+                                    </span>
+                                </div>
+
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="export"
+                                >
+                                    Exporter
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Effacer l'historique local
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Supprimer les conversations enregistrées sur cet appareil
+                                    </span>
+                                </div>
+
+                                <button
+                                    class="aither-settings-button danger"
+                                    type="button"
+                                    data-settings-action="clear-history"
+                                >
+                                    Effacer
+                                </button>
+                            </div>
+                        </div>
+                    </section>
 
                     <section class="aither-settings-section">
                         <h3>Sécurité</h3>
 
-                        <button
-                            type="button"
-                            class="aither-settings-action"
-                            data-aither-action="reset-password"
-                        >
-                            <span>Réinitialiser mon mot de passe</span>
-                            <span>›</span>
-                        </button>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Réinitialiser le mot de passe
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Recevoir un lien de réinitialisation par e-mail
+                                    </span>
+                                </div>
 
-                        <button
-                            type="button"
-                            class="aither-settings-action"
-                            data-aither-action="sign-out-all"
-                        >
-                            <span>Me déconnecter de tous les appareils</span>
-                            <span>›</span>
-                        </button>
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="reset-password"
+                                >
+                                    Réinitialiser
+                                </button>
+                            </div>
+                        </div>
 
-                        <p class="aither-settings-feedback"
-                           id="aitherSettingsFeedback-security"></p>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Déconnecter toutes les sessions
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Fermer les sessions actives de ton compte
+                                    </span>
+                                </div>
+
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="sign-out-all"
+                                >
+                                    Déconnecter
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="aither-settings-card aither-settings-danger">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Supprimer définitivement mon compte
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Cette opération est irréversible
+                                    </span>
+                                </div>
+
+                                <button
+                                    class="aither-settings-button danger"
+                                    type="button"
+                                    data-settings-action="delete-account"
+                                >
+                                    Supprimer
+                                </button>
+                            </div>
+                        </div>
                     </section>
-
 
                     <section class="aither-settings-section">
                         <h3>Application</h3>
 
-                        <div class="aither-settings-row aither-settings-row-action"
-                             id="aitherSettingsInstallRow">
-                            <span id="aitherSettingsInstallLabel">
-                                Installer AITHER sur cet appareil
-                            </span>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Installer AITHER
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Installer l'application sur ton appareil si disponible
+                                    </span>
+                                </div>
 
-                            <button
-                                type="button"
-                                class="aither-settings-small-button"
-                                id="aitherSettingsInstallButton"
-                                data-aither-action="install-app"
-                            >Installer</button>
-                        </div>
-
-                        <div class="aither-settings-update"
-                             id="aitherSettingsUpdateBox">
-                            <div>
-                                <strong id="aitherSettingsUpdateTitle">
-                                    Application à jour
-                                </strong>
-                                <span id="aitherSettingsUpdateText">
-                                    Vérifiez si une nouvelle version
-                                    est disponible.
-                                </span>
+                                <button
+                                    id="installAppButton"
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="install"
+                                    hidden
+                                >
+                                    Installer
+                                </button>
                             </div>
-
-                            <button
-                                type="button"
-                                class="aither-settings-small-button"
-                                id="aitherSettingsUpdateButton"
-                                data-aither-action="check-update"
-                            >Rechercher</button>
                         </div>
 
-                        <div class="aither-settings-row">
-                            <span>Version</span>
-                            <span id="aitherSettingsVersion">
-                                v${CONFIG.appVersion}
-                            </span>
-                        </div>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Version de l'application
+                                    </span>
+                                    <span
+                                        class="aither-settings-description"
+                                        id="settingsVersion"
+                                    >${safeText(CONFIG.appVersion)}</span>
+                                </div>
 
-                        <div class="aither-settings-row">
-                            <span>Entreprise</span>
-                            <span>${CONFIG.company}</span>
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="check-updates"
+                                >
+                                    Vérifier
+                                </button>
+                            </div>
                         </div>
-
-                        <div class="aither-settings-row">
-                            <span>Assistant</span>
-                            <span>${CONFIG.assistant}</span>
-                        </div>
-
-                        <p class="aither-settings-feedback"
-                           id="aitherSettingsFeedback-app"></p>
                     </section>
 
+                    <section class="aither-settings-section">
+                        <h3>Assistance et informations</h3>
 
-                    <section class="aither-settings-section"
-                             id="aitherSettingsHelpSection"
-                             hidden>
-                        <h3>Aide et informations</h3>
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <div class="aither-settings-info">
+                                    <span class="aither-settings-label">
+                                        Centre d'assistance
+                                    </span>
+                                    <span class="aither-settings-description">
+                                        Contacter l'équipe AITHER
+                                    </span>
+                                </div>
 
-                        <div id="aitherSettingsHelpLinks"></div>
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="support"
+                                >
+                                    Assistance
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <span class="aither-settings-label">
+                                    Conditions d'utilisation
+                                </span>
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="terms"
+                                >
+                                    Consulter
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="aither-settings-card">
+                            <div class="aither-settings-row">
+                                <span class="aither-settings-label">
+                                    Politique de confidentialité
+                                </span>
+                                <button
+                                    class="aither-settings-button"
+                                    type="button"
+                                    data-settings-action="privacy"
+                                >
+                                    Consulter
+                                </button>
+                            </div>
+                        </div>
                     </section>
 
-
-                    <section class="aither-settings-section"
-                             id="aitherSettingsDangerSection"
-                             ${CONFIG.deleteAccountRpc ? "" : "hidden"}>
-                        <h3>Zone sensible</h3>
-
-                        <button
-                            type="button"
-                            class="aither-settings-danger-button"
-                            data-aither-action="delete-account"
-                        >
-                            Supprimer mon compte
-                        </button>
-
-                        <p class="aither-settings-hint">
-                            Cette action supprime définitivement votre
-                            compte et vos données.
-                        </p>
-
-                        <p class="aither-settings-feedback"
-                           id="aitherSettingsFeedback-danger"></p>
-                    </section>
-
-
-                    <button
-                        type="button"
-                        class="aither-settings-logout"
-                        data-aither-action="logout"
-                    >
-                        Se déconnecter
-                    </button>
-
-                    <div class="aither-settings-footer">
-                        <div id="aitherSettingsCopyright"></div>
-                        <div id="aitherSettingsFooterVersion"></div>
-                    </div>
-
-                </div>
-            `;
-
-            document.body.appendChild(modal);
-
-            this.modal = modal;
-
-            setText(
-                "aitherSettingsCopyright",
-                "© " + new Date().getFullYear() + " " +
-                CONFIG.company + ". Tous droits réservés."
-            );
-        },
-
-
-        /* -------------------------------------------------
-           Bandeau de mise à jour
-        ------------------------------------------------- */
-
-        createBanner() {
-
-            if (document.getElementById("aitherUpdateBanner")) return;
-
-            const banner = document.createElement("div");
-
-            banner.id = "aitherUpdateBanner";
-            banner.className = "aither-update-banner";
-            banner.setAttribute("role", "status");
-
-            banner.innerHTML = `
-                <div class="aither-update-text">
-                    <strong>Nouvelle version disponible</strong>
-                    <span id="aitherUpdateBannerText"></span>
                 </div>
 
-                <div class="aither-update-buttons">
-                    <button type="button"
-                            class="aither-update-later"
-                            data-aither-action="dismiss-update">
-                        Plus tard
-                    </button>
-
-                    <button type="button"
-                            class="aither-update-now"
-                            data-aither-action="apply-update">
-                        Mettre à jour
-                    </button>
+                <div class="aither-settings-footer">
+                    AITHER · ${safeText(CONFIG.appVersion)}
                 </div>
-            `;
 
-            document.body.appendChild(banner);
-        },
+            </div>
+        `;
 
+        document.body.appendChild(modal);
+    }
 
-        /* -------------------------------------------------
-           Liens d'aide (affichés seulement s'ils existent)
-        ------------------------------------------------- */
+    /* =====================================================
+       MODAL
+       ===================================================== */
 
-        renderHelpLinks() {
+    function open() {
+        ensureModal();
+        renderSettings();
 
-            const container = document.getElementById(
-                "aitherSettingsHelpLinks"
-            );
+        const modal = $("#settingsModal");
 
-            const section = document.getElementById(
-                "aitherSettingsHelpSection"
-            );
+        if (!modal) {
+            notify("Impossible d'ouvrir les paramètres.", "error");
+            return;
+        }
 
-            if (!container || !section) return;
+        modal.classList.add("active");
+        modal.setAttribute("aria-hidden", "false");
 
-            const items = [];
+        refreshSubscription();
+    }
 
-            if (CONFIG.supportEmail) {
-                items.push({
-                    label: "Contacter le support",
-                    href: "mailto:" + CONFIG.supportEmail,
-                    external: false
-                });
-            }
+    function close() {
+        const modal = $("#settingsModal");
 
-            if (CONFIG.termsUrl) {
-                items.push({
-                    label: "Conditions d'utilisation",
-                    href: CONFIG.termsUrl,
-                    external: true
-                });
-            }
+        if (!modal) return;
 
-            if (CONFIG.privacyUrl) {
-                items.push({
-                    label: "Politique de confidentialité",
-                    href: CONFIG.privacyUrl,
-                    external: true
-                });
-            }
+        modal.classList.remove("active");
+        modal.setAttribute("aria-hidden", "true");
+    }
 
-            container.innerHTML = "";
+    function renderSettings() {
+        const user = getUser();
 
-            items.forEach((item) => {
-                const link = document.createElement("a");
+        const name =
+            currentDisplayName
+            || user?.user_metadata?.display_name
+            || user?.user_metadata?.name
+            || "";
 
-                link.className = "aither-settings-action";
-                link.href = item.href;
+        const email = user?.email || "";
 
-                if (item.external) {
-                    link.target = "_blank";
-                    link.rel = "noopener";
+        const nameElement = $("#settingsDisplayName");
+        const emailElement = $("#settingsEmail");
+        const versionElement = $("#settingsVersion");
+        const assistantElement = $("#settingsAssistant");
+        const editName = $("#editDisplayName");
+
+        if (nameElement) {
+            nameElement.textContent = name || "Nom non défini";
+        }
+
+        if (emailElement) {
+            emailElement.textContent = email;
+        }
+
+        if (editName && document.activeElement !== editName) {
+            editName.value = name;
+        }
+
+        if (versionElement) {
+            versionElement.textContent = CONFIG.appVersion;
+        }
+
+        if (assistantElement) {
+            assistantElement.textContent = getAssistantName();
+        }
+
+        const fontSize = $("#settingFontSize");
+        const enter = $("#settingEnterToSend");
+        const suggestions = $("#settingSuggestions");
+        const motion = $("#settingReduceMotion");
+
+        if (fontSize) fontSize.value = prefs.fontSize;
+        if (enter) enter.checked = prefs.enterToSend;
+        if (suggestions) suggestions.checked = prefs.suggestions;
+        if (motion) motion.checked = prefs.reduceMotion;
+    }
+
+    /* =====================================================
+       ACCOUNT
+       ===================================================== */
+
+    async function saveName(name) {
+        const client = getClient();
+        const user = getUser();
+
+        if (!client || !user) {
+            notify("Connecte-toi pour modifier ton profil.", "error");
+            return false;
+        }
+
+        const displayName = String(name || "").trim();
+
+        if (!displayName || displayName.length > 60) {
+            notify("Nom invalide.", "error");
+            return false;
+        }
+
+        const { error } = await client
+            .from("profiles")
+            .update({
+                display_name: displayName
+            })
+            .eq("id", user.id);
+
+        if (error) {
+            notify("Impossible de modifier le nom.", "error");
+            console.error(error);
+            return false;
+        }
+
+        const { error: metadataError } =
+            await client.auth.updateUser({
+                data: {
+                    display_name: displayName
                 }
-
-                const label = document.createElement("span");
-                label.textContent = item.label;
-
-                const arrow = document.createElement("span");
-                arrow.textContent = "›";
-
-                link.append(label, arrow);
-                container.appendChild(link);
             });
 
-            section.hidden = items.length === 0;
-        },
+        if (metadataError) {
+            console.error(metadataError);
+        }
 
+        currentDisplayName = displayName;
 
-        /* -------------------------------------------------
-           Préférences
-        ------------------------------------------------- */
+        notify("Nom mis à jour.", "success");
+        renderSettings();
 
-        applyPreferences() {
-
-            const prefs = this.prefs;
-
-            document.body.dataset.aitherTextSize = prefs.textSize;
-
-            document.body.classList.toggle(
-                "aither-hide-suggestions",
-                !prefs.showSuggestions
-            );
-
-            document.body.classList.toggle(
-                "aither-reduce-motion",
-                Boolean(prefs.reduceMotion)
-            );
-        },
-
-        renderPrefs() {
-
-            document.querySelectorAll("[data-aither-pref]").forEach(
-                (element) => {
-                    element.setAttribute(
-                        "aria-checked",
-                        String(Boolean(this.prefs[element.dataset.aitherPref]))
-                    );
+        window.dispatchEvent(
+            new CustomEvent("aither:profile-updated", {
+                detail: {
+                    displayName
                 }
-            );
+            })
+        );
 
-            document.querySelectorAll("[data-aither-size]").forEach(
-                (element) => {
-                    element.classList.toggle(
-                        "active",
-                        element.dataset.aitherSize === this.prefs.textSize
-                    );
-                }
-            );
-        },
+        return true;
+    }
 
-        togglePref(name) {
+    async function refreshProfile() {
+        const client = getClient();
+        const user = getUser();
 
-            if (!(name in DEFAULT_PREFS)) return;
+        if (!client || !user) return null;
 
-            this.prefs[name] = !this.prefs[name];
+        const { data, error } = await client
+            .from("profiles")
+            .select("*")
+            .eq("id", user.id)
+            .maybeSingle();
 
-            savePrefs(this.prefs);
-            this.applyPreferences();
-            this.renderPrefs();
-        },
+        if (error) {
+            console.error(error);
+            return null;
+        }
 
-        setTextSize(size) {
+        if (data?.display_name) {
+            currentDisplayName = data.display_name;
+        }
 
-            if (!["small", "normal", "large"].includes(size)) return;
+        renderSettings();
 
-            this.prefs.textSize = size;
+        return data;
+    }
 
-            savePrefs(this.prefs);
-            this.applyPreferences();
-            this.renderPrefs();
-        },
+    /* =====================================================
+       SUBSCRIPTION
+       ===================================================== */
 
+    async function refreshSubscription() {
+        const status = $("#settingsSubscriptionStatus");
 
-        /* -------------------------------------------------
-           Évènements
-        ------------------------------------------------- */
+        try {
+            let result = null;
 
-        bindEvents() {
-
-            const actions = {
-                "close": () => this.close(),
-                "subscription": () => this.openSubscriptions(),
-                "save-name": () => this.saveName(),
-                "reset-password": () => this.resetPassword(),
-                "sign-out-all": () => this.signOutEverywhere(),
-                "export-data": () => this.exportConversations(),
-                "clear-history": () => this.clearHistory(),
-                "install-app": () => this.installApp(),
-                "check-update": () => this.checkForUpdates(true),
-                "apply-update": () => this.applyUpdate(),
-                "dismiss-update": () => this.dismissBanner(),
-                "delete-account": () => this.deleteAccount(),
-                "logout": () => this.logout()
-            };
-
-            document.addEventListener("click", (event) => {
-
-                const opener = event.target.closest(
-                    "#settingsButton, #accountButton"
-                );
-
-                if (opener) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    this.open();
-                    return;
-                }
-
-                if (event.target === this.modal) {
-                    this.close();
-                    return;
-                }
-
-                const preference = event.target.closest("[data-aither-pref]");
-
-                if (preference) {
-                    this.togglePref(preference.dataset.aitherPref);
-                    return;
-                }
-
-                const size = event.target.closest("[data-aither-size]");
-
-                if (size) {
-                    this.setTextSize(size.dataset.aitherSize);
-                    return;
-                }
-
-                const actionElement = event.target.closest(
-                    "[data-aither-action]"
-                );
-
-                if (actionElement) {
-                    const action = actions[actionElement.dataset.aitherAction];
-
-                    if (action) action();
-                }
-
-            }, true);
-
-
-            document.addEventListener("keydown", (event) => {
-
-                if (
-                    event.key === "Escape" &&
-                    this.modal?.classList.contains("active")
-                ) {
-                    this.close();
-                    return;
-                }
-
-                if (event.target?.id !== "promptInput") return;
-                if (event.key !== "Enter") return;
-                if (event.shiftKey || event.isComposing) return;
-
-                // Réglage par défaut : Entrée envoie le message.
-                if (this.prefs.enterToSend) return;
-
-                if (event.ctrlKey || event.metaKey) {
-                    event.preventDefault();
-                    event.stopPropagation();
-
-                    document.getElementById("sendButton")?.click();
-                    return;
-                }
-
-                // Entrée seule = nouvelle ligne.
-                event.stopPropagation();
-
-            }, true);
-        },
-
-
-        /* -------------------------------------------------
-           Ouverture et fermeture
-        ------------------------------------------------- */
-
-        open() {
-
-            if (!this.modal) return;
-
-            document.getElementById("profileMenu")?.classList.add("hidden");
-
-            ["account", "data", "security", "app", "danger"].forEach(
-                (area) => this.say(area, "")
-            );
-
-            this.updateAccount();
-            this.renderPrefs();
-            this.renderApplication();
-
-            this.modal.classList.add("active");
-            document.body.style.overflow = "hidden";
-
-            this.checkForUpdates(false);
-        },
-
-        close() {
-
-            if (this.modal) {
-                this.modal.classList.remove("active");
+            if (window.AITHER?.Subscription?.refresh) {
+                result = await window.AITHER.Subscription.refresh();
+            } else if (window.AITHER?.Subscription?.load) {
+                result = await window.AITHER.Subscription.load();
             }
 
-            document.body.style.overflow = "";
-        },
-
-        say(area, message) {
-            setText("aitherSettingsFeedback-" + area, message);
-        },
-
-        openSubscriptions() {
-            this.close();
-
-            window.dispatchEvent(
-                new CustomEvent("aither:open-subscriptions")
-            );
-        },
-
-
-        /* -------------------------------------------------
-           Compte
-        ------------------------------------------------- */
-
-        updateAccount() {
-
-            const profile = AITHER.profile || {};
-            const user = AITHER.user || {};
-
-            const name =
-                profile.display_name ||
-                user.user_metadata?.display_name ||
-                "Utilisateur";
-
-            const email =
-                profile.email ||
-                user.email ||
-                "Adresse e-mail non disponible";
-
-            const plan = String(profile.plan || "FREE").toUpperCase();
-
-            setText("aitherSettingsName", name);
-            setText("aitherSettingsEmail", email);
-            setText("aitherSettingsPlan", plan);
-            setText(
-                "aitherSettingsAvatar",
-                name.charAt(0).toUpperCase() || "A"
-            );
-
-            const input = document.getElementById("aitherSettingsNameInput");
-
-            if (input) {
-                input.value = name === "Utilisateur" ? "" : name;
-            }
-        },
-
-        syncProfileUI(name) {
-
-            const initial = name.charAt(0).toUpperCase() || "A";
-
-            setText("profileName", name);
-            setText("menuProfileName", name);
-            setText("profileAvatar", initial);
-            setText("aitherSettingsName", name);
-            setText("aitherSettingsAvatar", initial);
-        },
-
-        async saveName() {
-
-            const input = document.getElementById("aitherSettingsNameInput");
-
-            const name = (input?.value || "")
-                .replace(/\s+/g, " ")
-                .trim()
-                .slice(0, 40);
-
-            if (name.length < 2) {
-                this.say(
-                    "account",
-                    "Le nom doit contenir au moins 2 caractères."
-                );
-                return;
+            if (status) {
+                status.textContent = result
+                    ? "Informations d'abonnement actualisées."
+                    : "Les informations d'abonnement ne sont pas disponibles.";
             }
 
-            const user = AITHER.user || {};
-            const client = getClient();
+            return result;
 
-            if (!user.id || !client) {
-                this.say(
-                    "account",
-                    "Impossible de contacter le service de compte."
-                );
-                return;
+        } catch (error) {
+            console.error(error);
+
+            if (status) {
+                status.textContent =
+                    "Impossible de charger les informations d'abonnement.";
             }
 
-            this.say("account", "Enregistrement...");
+            return null;
+        }
+    }
 
-            try {
+    /* =====================================================
+       DATA MANAGEMENT
+       ===================================================== */
 
-                const { data, error } = await client
-                    .from("profiles")
-                    .update({ display_name: name })
-                    .eq("id", user.id)
-                    .select("id");
+    function getConversationStorageKeys() {
+        const keys = [];
 
-                if (error) throw error;
-
-                if (!data || data.length === 0) {
-                    throw new Error(
-                        "Modification refusée par la base de données."
-                    );
-                }
-
-                try {
-                    await client.auth.updateUser({
-                        data: { display_name: name }
-                    });
-                } catch (metadataError) {
-                    console.warn(
-                        "AITHER Settings Metadata:",
-                        metadataError
-                    );
-                }
-
-                AITHER.profile = {
-                    ...(AITHER.profile || {}),
-                    display_name: name
-                };
-
-                this.syncProfileUI(name);
-                this.say("account", "Nom mis à jour.");
-
-            } catch (error) {
-
-                console.error("AITHER Settings Name:", error);
-
-                this.say(
-                    "account",
-                    error.message || "Une erreur est survenue."
-                );
-            }
-        },
-
-        async resetPassword() {
-
-            const user = AITHER.user || {};
-            const client = getClient();
-
-            if (!user.email || !client) {
-                this.say(
-                    "security",
-                    "Impossible de contacter le service de sécurité."
-                );
-                return;
-            }
-
-            this.say("security", "Envoi du lien de réinitialisation...");
-
-            try {
-
-                const { error } = await client.auth.resetPasswordForEmail(
-                    user.email,
-                    {
-                        redirectTo: window.location.origin
-                    }
-                );
-
-                if (error) throw error;
-
-                this.say(
-                    "security",
-                    "Un lien de réinitialisation a été envoyé à votre adresse e-mail."
-                );
-
-            } catch (error) {
-
-                console.error("AITHER Settings Password:", error);
-
-                this.say(
-                    "security",
-                    error.message || "Une erreur est survenue."
-                );
-            }
-        },
-
-        async signOutEverywhere() {
-
-            const client = getClient();
-
-            if (!client) {
-                this.say(
-                    "security",
-                    "Impossible de contacter le service de sécurité."
-                );
-                return;
-            }
-
-            const confirmed = window.confirm(
-                "Voulez-vous vraiment vous déconnecter de tous vos appareils ?"
-            );
-
-            if (!confirmed) return;
-
-            try {
-
-                const { error } = await client.auth.signOut({
-                    scope: "global"
-                });
-
-                if (error) throw error;
-
-                this.close();
-
-            } catch (error) {
-
-                console.error("AITHER Settings Global Logout:", error);
-
-                this.say(
-                    "security",
-                    error.message || "Une erreur est survenue."
-                );
-            }
-        },
-
-        async logout() {
-
-            const auth = AITHER.Auth;
-
-            if (!auth || typeof auth.signOut !== "function") {
-                return;
-            }
-
-            const confirmed = window.confirm(
-                "Voulez-vous vraiment vous déconnecter de votre compte AITHER ?"
-            );
-
-            if (!confirmed) return;
-
-            try {
-                await auth.signOut();
-                this.close();
-            } catch (error) {
-                console.error("AITHER Settings Logout:", error);
-            }
-        },
-
-        async deleteAccount() {
-
-            const rpc = CONFIG.deleteAccountRpc;
-            const client = getClient();
-
-            if (!rpc || !client) return;
-
-            const answer = window.prompt(
-                "Cette action est définitive : votre compte et vos données seront supprimés.\n\n" +
-                "Tapez SUPPRIMER pour confirmer."
-            );
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
 
             if (
-                answer === null ||
-                answer.trim().toUpperCase() !== "SUPPRIMER"
+                key &&
+                (
+                    key.includes("aither_conversations") ||
+                    key.includes("aither_history") ||
+                    key.includes("aither_messages")
+                )
             ) {
-                this.say("danger", "Suppression annulée.");
-                return;
-            }
-
-            this.say("danger", "Suppression en cours...");
-
-            try {
-
-                const { error } = await client.rpc(rpc);
-
-                if (error) throw error;
-
-                try {
-                    if (AITHER.storage?.conversations) {
-                        localStorage.removeItem(AITHER.storage.conversations);
-                    }
-
-                    if (AITHER.storage?.activeConversation) {
-                        localStorage.removeItem(
-                            AITHER.storage.activeConversation
-                        );
-                    }
-                } catch (storageError) {
-                    console.warn("AITHER Settings Storage:", storageError);
-                }
-
-                try {
-                    await client.auth.signOut();
-                } catch (signOutError) {
-                    console.warn("AITHER Settings SignOut:", signOutError);
-                }
-
-                window.location.reload();
-
-            } catch (error) {
-
-                console.error("AITHER Settings Delete Account:", error);
-
-                this.say(
-                    "danger",
-                    error.code === "PGRST202"
-                        ? "La suppression du compte n'est pas disponible pour le moment."
-                        : (error.message || "Une erreur est survenue.")
-                );
-            }
-        },
-
-
-        /* -------------------------------------------------
-           Données locales
-        ------------------------------------------------- */
-
-        exportConversations() {
-
-            const key = AITHER.storage?.conversations;
-
-            let conversations = [];
-
-            try {
-                conversations = key
-                    ? JSON.parse(localStorage.getItem(key) || "[]")
-                    : [];
-            } catch (error) {
-                conversations = [];
-            }
-
-            if (!Array.isArray(conversations) || conversations.length === 0) {
-                this.say("data", "Aucune conversation à exporter.");
-                return;
-            }
-
-            const payload = {
-                app: CONFIG.company,
-                assistant: CONFIG.assistant,
-                version: this.runningVersion,
-                exportedAt: new Date().toISOString(),
-                conversations
-            };
-
-            const blob = new Blob(
-                [JSON.stringify(payload, null, 2)],
-                { type: "application/json" }
-            );
-
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-
-            link.href = url;
-            link.download =
-                "aither-conversations-" +
-                new Date().toISOString().slice(0, 10) +
-                ".json";
-
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-
-            setTimeout(() => URL.revokeObjectURL(url), 2000);
-
-            this.say(
-                "data",
-                conversations.length + " conversation(s) exportée(s)."
-            );
-        },
-
-        clearHistory() {
-
-            const key = AITHER.storage?.conversations;
-            const activeKey = AITHER.storage?.activeConversation;
-
-            if (!key) {
-                this.say("data", "Aucun historique à effacer.");
-                return;
-            }
-
-            const confirmed = window.confirm(
-                "Effacer toutes les conversations enregistrées sur cet appareil ? Cette action est définitive."
-            );
-
-            if (!confirmed) return;
-
-            try {
-                localStorage.removeItem(key);
-
-                if (activeKey) {
-                    localStorage.removeItem(activeKey);
-                }
-
-            } catch (error) {
-                console.error("AITHER Settings History:", error);
-                this.say("data", "Impossible d'effacer l'historique.");
-                return;
-            }
-
-            window.location.reload();
-        },
-
-
-        /* -------------------------------------------------
-           Installation de l'application (PWA)
-        ------------------------------------------------- */
-
-        initInstall() {
-
-            window.addEventListener("beforeinstallprompt", (event) => {
-                event.preventDefault();
-                this.installPrompt = event;
-                this.renderApplication();
-            });
-
-            window.addEventListener("appinstalled", () => {
-                this.installPrompt = null;
-                this.renderApplication();
-            });
-        },
-
-        isInstalled() {
-            return Boolean(
-                (window.matchMedia &&
-                    window.matchMedia("(display-mode: standalone)").matches) ||
-                window.navigator.standalone === true
-            );
-        },
-
-        async installApp() {
-
-            if (!this.installPrompt) {
-                this.say(
-                    "app",
-                    "Dans Chrome : ouvrez le menu ⋮ puis « Installer l'application »."
-                );
-                return;
-            }
-
-            const promptEvent = this.installPrompt;
-
-            this.installPrompt = null;
-
-            try {
-                promptEvent.prompt();
-                await promptEvent.userChoice;
-            } catch (error) {
-                console.warn("AITHER Settings Install:", error);
-            }
-
-            this.renderApplication();
-        },
-
-
-        /* -------------------------------------------------
-           Mises à jour
-        ------------------------------------------------- */
-
-        initUpdates() {
-
-            this.ready = this.fetchRemoteVersion().then((remote) => {
-
-                // La version en ligne au chargement sert de référence.
-                if (remote) {
-                    this.runningVersion = remote.version;
-                }
-
-                this.renderApplication();
-            });
-
-            document.addEventListener("visibilitychange", () => {
-                if (document.visibilityState === "visible") {
-                    this.checkForUpdates(false);
-                }
-            });
-
-            window.addEventListener("online", () => {
-                this.checkForUpdates(false);
-            });
-
-            this.checkTimer = setInterval(() => {
-                if (document.visibilityState === "visible") {
-                    this.checkForUpdates(false);
-                }
-            }, CONFIG.checkEveryMs);
-        },
-
-        async fetchRemoteVersion() {
-
-            try {
-
-                const response = await fetch(CONFIG.versionUrl, {
-                    cache: "no-store"
-                });
-
-                if (!response.ok) return null;
-
-                const data = await response.json();
-
-                if (
-                    !data ||
-                    typeof data.version !== "string" ||
-                    !data.version.trim()
-                ) {
-                    return null;
-                }
-
-                return {
-                    version: data.version.trim().replace(/^v/i, ""),
-                    notes: typeof data.notes === "string"
-                        ? data.notes.trim()
-                        : ""
-                };
-
-            } catch (error) {
-                return null;
-            }
-        },
-
-        async checkForUpdates(manual) {
-
-            await this.ready;
-
-            const remote = await this.fetchRemoteVersion();
-
-            this.lastCheck = new Date();
-
-            if (!remote) {
-                if (manual) {
-                    this.say(
-                        "app",
-                        "Impossible de vérifier les mises à jour. Vérifiez votre connexion."
-                    );
-                }
-
-                this.renderApplication();
-                return false;
-            }
-
-            if (remote.version !== this.runningVersion) {
-
-                if (this.availableVersion !== remote.version) {
-                    this.bannerDismissed = false;
-                }
-
-                this.availableVersion = remote.version;
-                this.availableNotes = remote.notes;
-
-                this.renderApplication();
-                this.updateBanner();
-
-                return true;
-            }
-
-            this.availableVersion = null;
-            this.availableNotes = "";
-
-            this.renderApplication();
-            this.updateBanner();
-
-            if (manual) {
-                this.say("app", "Vous utilisez la dernière version.");
-            }
-
-            return false;
-        },
-
-        updateBanner() {
-
-            const banner = document.getElementById("aitherUpdateBanner");
-
-            document.body.classList.toggle(
-                "aither-update-available",
-                Boolean(this.availableVersion)
-            );
-
-            if (!banner) return;
-
-            if (this.availableVersion && !this.bannerDismissed) {
-
-                let text =
-                    CONFIG.company + " v" + this.availableVersion +
-                    " est prête.";
-
-                if (this.availableNotes) {
-                    text += " " + this.availableNotes;
-                }
-
-                setText("aitherUpdateBannerText", text);
-                banner.classList.add("visible");
-
-            } else {
-                banner.classList.remove("visible");
-            }
-        },
-
-        dismissBanner() {
-            this.bannerDismissed = true;
-            this.updateBanner();
-        },
-
-        async applyUpdate() {
-
-            this.say("app", "Mise à jour en cours...");
-            setText("aitherUpdateBannerText", "Mise à jour en cours...");
-
-            try {
-
-                if ("caches" in window) {
-                    const keys = await caches.keys();
-
-                    await Promise.all(
-                        keys.map((key) => caches.delete(key))
-                    );
-                }
-
-                if ("serviceWorker" in navigator) {
-                    const registration =
-                        await navigator.serviceWorker.getRegistration();
-
-                    if (registration) {
-                        await registration.update();
-                    }
-                }
-
-            } catch (error) {
-                console.error("AITHER Settings Update:", error);
-            }
-
-            window.location.reload();
-        },
-
-
-        /* -------------------------------------------------
-           Affichage de la section « Application »
-        ------------------------------------------------- */
-
-        renderApplication() {
-
-            const displayed = "v" + this.runningVersion;
-
-            setText("aitherSettingsVersion", displayed);
-
-            setText(
-                "aitherSettingsFooterVersion",
-                CONFIG.company + " · " + CONFIG.assistant + " · " + displayed
-            );
-
-            // Installation
-
-            const installLabel = document.getElementById(
-                "aitherSettingsInstallLabel"
-            );
-
-            const installButton = document.getElementById(
-                "aitherSettingsInstallButton"
-            );
-
-            if (installLabel && installButton) {
-
-                if (this.isInstalled()) {
-                    installLabel.textContent =
-                        "AITHER est installée sur cet appareil";
-                    installButton.hidden = true;
-
-                } else {
-                    installLabel.textContent =
-                        "Installer AITHER sur cet appareil";
-                    installButton.hidden = false;
-                }
-            }
-
-            // Mise à jour
-
-            const box = document.getElementById("aitherSettingsUpdateBox");
-            const button = document.getElementById(
-                "aitherSettingsUpdateButton"
-            );
-
-            if (!box || !button) return;
-
-            if (this.availableVersion) {
-
-                box.classList.add("available");
-
-                setText("aitherSettingsUpdateTitle", "Mise à jour disponible");
-
-                setText(
-                    "aitherSettingsUpdateText",
-                    "Version v" + this.availableVersion +
-                    (this.availableNotes ? " · " + this.availableNotes : "")
-                );
-
-                button.textContent = "Mettre à jour";
-                button.dataset.aitherAction = "apply-update";
-
-            } else {
-
-                box.classList.remove("available");
-
-                setText("aitherSettingsUpdateTitle", "Application à jour");
-
-                setText(
-                    "aitherSettingsUpdateText",
-                    this.lastCheck
-                        ? "Dernière vérification à " +
-                          this.lastCheck.toLocaleTimeString("fr-FR", {
-                              hour: "2-digit",
-                              minute: "2-digit"
-                          })
-                        : "Vérifiez si une nouvelle version est disponible."
-                );
-
-                button.textContent = "Rechercher";
-                button.dataset.aitherAction = "check-update";
+                keys.push(key);
             }
         }
 
-    };
+        return keys;
+    }
 
-    AITHER.Settings = Settings;
+    function exportConversations() {
+        const data = {
+            company: CONFIG.company,
+            exportedAt: new Date().toISOString(),
+            conversations: {}
+        };
+
+        for (const key of getConversationStorageKeys()) {
+            try {
+                data.conversations[key] = JSON.parse(
+                    localStorage.getItem(key)
+                );
+            } catch {
+                data.conversations[key] =
+                    localStorage.getItem(key);
+            }
+        }
+
+        const blob = new Blob(
+            [JSON.stringify(data, null, 2)],
+            { type: "application/json" }
+        );
+
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+
+        link.href = url;
+        link.download =
+            `aither-conversations-${Date.now()}.json`;
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        URL.revokeObjectURL(url);
+
+        notify("Exportation terminée.", "success");
+    }
+
+    function clearLocalHistory() {
+        const confirmed = window.confirm(
+            "Supprimer l'historique local de cet appareil ? Cette action est irréversible."
+        );
+
+        if (!confirmed) return false;
+
+        const keys = getConversationStorageKeys();
+
+        keys.forEach(key => {
+            localStorage.removeItem(key);
+        });
+
+        notify("Historique local supprimé.", "success");
+
+        window.dispatchEvent(
+            new CustomEvent("aither:history-cleared")
+        );
+
+        window.location.reload();
+
+        return true;
+    }
+
+    /* =====================================================
+       SECURITY
+       ===================================================== */
+
+    async function resetPassword() {
+        const client = getClient();
+        const user = getUser();
+
+        if (!client || !user?.email) {
+            notify("Adresse e-mail indisponible.", "error");
+            return false;
+        }
+
+        const { error } = await client.auth.resetPasswordForEmail(
+            user.email,
+            {
+                redirectTo: window.location.origin
+            }
+        );
+
+        if (error) {
+            console.error(error);
+            notify("Impossible d'envoyer le lien.", "error");
+            return false;
+        }
+
+        notify("Lien de réinitialisation envoyé.", "success");
+        return true;
+    }
+
+    async function signOutAll() {
+        const client = getClient();
+
+        if (!client) return false;
+
+        const confirmed = window.confirm(
+            "Déconnecter toutes les sessions de ce compte ?"
+        );
+
+        if (!confirmed) return false;
+
+        const { error } = await client.auth.signOut({
+            scope: "global"
+        });
+
+        if (error) {
+            console.error(error);
+            notify("La déconnexion a échoué.", "error");
+            return false;
+        }
+
+        window.location.reload();
+        return true;
+    }
+
+    /* =====================================================
+       ACCOUNT DELETION
+       ===================================================== */
+
+    async function deleteAccount() {
+        const client = getClient();
+        const user = getUser();
+
+        if (!client || !user) {
+            notify("Session utilisateur introuvable.", "error");
+            return false;
+        }
+
+        const confirmed = window.confirm(
+            "Supprimer définitivement ton compte AITHER et les données associées ? Cette action est irréversible."
+        );
+
+        if (!confirmed) return false;
+
+        const confirmation = window.prompt(
+            "Pour confirmer, écris SUPPRIMER."
+        );
+
+        if (confirmation !== "SUPPRIMER") {
+            notify("Suppression annulée.");
+            return false;
+        }
+
+        try {
+            const { error } = await client.rpc(
+                CONFIG.deleteAccountRpc
+            );
+
+            if (error) {
+                console.error(error);
+                notify(
+                    "La suppression du compte a échoué.",
+                    "error"
+                );
+                return false;
+            }
+
+            const userId = user.id;
+            const keysToRemove = [];
+
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+
+                if (
+                    key &&
+                    (
+                        key.includes(userId) ||
+                        key.startsWith("aither_")
+                    )
+                ) {
+                    keysToRemove.push(key);
+                }
+            }
+
+            keysToRemove.forEach(key => {
+                localStorage.removeItem(key);
+            });
+
+            await client.auth.signOut();
+
+            notify("Compte supprimé.", "success");
+
+            window.location.href = "/";
+
+            return true;
+
+        } catch (error) {
+            console.error(error);
+            notify("Erreur pendant la suppression.", "error");
+            return false;
+        }
+    }
+
+    /* =====================================================
+       PWA INSTALLATION
+       ===================================================== */
+
+    function captureInstallPrompt(event) {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+
+        const installButton = $("#installAppButton");
+
+        if (installButton) {
+            installButton.hidden = false;
+        }
+    }
+
+    async function installApp() {
+        if (!deferredInstallPrompt) {
+            notify(
+                "Installation non disponible sur cet appareil."
+            );
+            return false;
+        }
+
+        deferredInstallPrompt.prompt();
+
+        const choice =
+            await deferredInstallPrompt.userChoice;
+
+        deferredInstallPrompt = null;
+
+        if (choice?.outcome === "accepted") {
+            notify("Installation lancée.", "success");
+            return true;
+        }
+
+        return false;
+    }
+
+    /* =====================================================
+       VERSION MANAGEMENT
+       ===================================================== */
+
+    function compareVersions(a, b) {
+        const first = String(a || "0")
+            .split(".")
+            .map(Number);
+
+        const second = String(b || "0")
+            .split(".")
+            .map(Number);
+
+        const length = Math.max(
+            first.length,
+            second.length
+        );
+
+        for (let i = 0; i < length; i++) {
+            const x = first[i] || 0;
+            const y = second[i] || 0;
+
+            if (x > y) return 1;
+            if (x < y) return -1;
+        }
+
+        return 0;
+    }
+
+    async function fetchRemoteVersion() {
+        try {
+            const response = await fetch(
+                `${CONFIG.versionUrl}?t=${Date.now()}`,
+                {
+                    cache: "no-store"
+                }
+            );
+
+            if (!response.ok) return null;
+
+            const data = await response.json();
+
+            if (!data?.version) return null;
+
+            remoteVersion = String(data.version);
+
+            return data;
+
+        } catch (error) {
+            console.warn(
+                "[AITHER] Version check failed:",
+                error
+            );
+
+            return null;
+        }
+    }
+
+    function ensureUpdateBanner() {
+        if ($("#aitherUpdateBanner")) return;
+
+        const banner = document.createElement("div");
+
+        banner.id = "aitherUpdateBanner";
+
+        banner.innerHTML = `
+            <div>
+                <strong>Nouvelle version disponible</strong>
+                <div class="aither-settings-muted">
+                    Version <span id="aitherUpdateVersion"></span>
+                </div>
+            </div>
+
+            <button
+                type="button"
+                class="aither-settings-button primary"
+                data-settings-action="apply-update"
+            >
+                Mettre à jour
+            </button>
+        `;
+
+        document.body.appendChild(banner);
+    }
+
+    function showUpdateBanner(version) {
+        ensureUpdateBanner();
+
+        const banner = $("#aitherUpdateBanner");
+        const versionText = $("#aitherUpdateVersion");
+
+        if (versionText) {
+            versionText.textContent = version;
+        }
+
+        banner?.classList.add("visible");
+    }
+
+    function hideUpdateBanner() {
+        const banner = $("#aitherUpdateBanner");
+
+        if (banner) {
+            banner.classList.remove("visible");
+        }
+    }
+
+    async function checkForUpdates() {
+        const data = await fetchRemoteVersion();
+
+        if (!data) return false;
+
+        if (
+            compareVersions(
+                data.version,
+                runningVersion
+            ) > 0
+        ) {
+            showUpdateBanner(data.version);
+            notify(
+                `Une nouvelle version (${data.version}) est disponible.`
+            );
+            return true;
+        }
+
+        hideUpdateBanner();
+        notify("Aucune mise à jour disponible.");
+        return false;
+    }
+
+    async function applyUpdate() {
+        try {
+            const registration =
+                await navigator.serviceWorker?.getRegistration();
+
+            if (registration) {
+                await registration.update();
+
+                if (registration.waiting) {
+                    registration.waiting.postMessage({
+                        type: "SKIP_WAITING"
+                    });
+                }
+            }
+
+            window.location.reload();
+
+        } catch (error) {
+            console.error(error);
+            window.location.reload();
+        }
+    }
+
+    function initUpdates() {
+        checkForUpdates();
+
+        if (updateTimer) {
+            clearInterval(updateTimer);
+        }
+
+        updateTimer = setInterval(
+            checkForUpdates,
+            CONFIG.checkEveryMs
+        );
+    }
+
+    /* =====================================================
+       SUPPORT / LEGAL
+       ===================================================== */
+
+    function openSupport() {
+        if (CONFIG.supportEmail) {
+            window.location.href =
+                `mailto:${CONFIG.supportEmail}`;
+            return;
+        }
+
+        notify("Adresse de support non configurée.");
+    }
+
+    function openTerms() {
+        if (CONFIG.termsUrl) {
+            window.open(
+                CONFIG.termsUrl,
+                "_blank",
+                "noopener,noreferrer"
+            );
+        } else {
+            notify("Conditions d'utilisation indisponibles.");
+        }
+    }
+
+    function openPrivacy() {
+        if (CONFIG.privacyUrl) {
+            window.open(
+                CONFIG.privacyUrl,
+                "_blank",
+                "noopener,noreferrer"
+            );
+        } else {
+            notify("Politique de confidentialité indisponible.");
+        }
+    }
+
+    /* =====================================================
+       EVENT BINDINGS
+       ===================================================== */
+
+    function bindEvents() {
+
+        document.addEventListener("click", event => {
+
+            const target = event.target.closest(
+                "[data-settings-action]"
+            );
+
+            if (!target) return;
+
+            const action = target.dataset.settingsAction;
+
+            switch (action) {
+
+                case "open":
+                    open();
+                    break;
+
+                case "close":
+                    close();
+                    break;
+
+                case "export":
+                    exportConversations();
+                    break;
+
+                case "clear-history":
+                    clearLocalHistory();
+                    break;
+
+                case "reset-password":
+                    resetPassword();
+                    break;
+
+                case "sign-out-all":
+                    signOutAll();
+                    break;
+
+                case "delete-account":
+                    deleteAccount();
+                    break;
+
+                case "install":
+                    installApp();
+                    break;
+
+                case "check-updates":
+                    checkForUpdates();
+                    break;
+
+                case "apply-update":
+                    applyUpdate();
+                    break;
+
+                case "support":
+                    openSupport();
+                    break;
+
+                case "terms":
+                    openTerms();
+                    break;
+
+                case "privacy":
+                    openPrivacy();
+                    break;
+
+                case "refresh-subscription":
+                    refreshSubscription();
+                    break;
+
+                case "subscription":
+                    if (window.AITHER?.Subscription?.open) {
+                        window.AITHER.Subscription.open();
+                    } else {
+                        notify(
+                            "Gestion de l'abonnement indisponible."
+                        );
+                    }
+                    break;
+            }
+        });
+
+        document.addEventListener("change", event => {
+
+            const target = event.target;
+
+            if (target.matches("#settingFontSize")) {
+                setPreference("fontSize", target.value);
+            }
+
+            if (target.matches("#settingEnterToSend")) {
+                setPreference("enterToSend", target.checked);
+            }
+
+            if (target.matches("#settingSuggestions")) {
+                setPreference("suggestions", target.checked);
+            }
+
+            if (target.matches("#settingReduceMotion")) {
+                setPreference("reduceMotion", target.checked);
+            }
+        });
+
+        document.addEventListener("click", event => {
+
+            if (event.target.matches("#saveDisplayName")) {
+                const input = $("#editDisplayName");
+
+                if (input) {
+                    saveName(input.value);
+                }
+            }
+
+            if (
+                event.target.matches("#settingsModal") &&
+                event.target.classList.contains("active")
+            ) {
+                close();
+            }
+        });
+
+        document.addEventListener("click", event => {
+
+            const settingsButton = event.target.closest(
+                "#settingsButton"
+            );
+
+            if (settingsButton) {
+                event.preventDefault();
+                open();
+            }
+        });
+
+        document.addEventListener("keydown", event => {
+            if (event.key === "Escape") {
+                close();
+            }
+        });
+
+        window.addEventListener(
+            "beforeinstallprompt",
+            captureInstallPrompt
+        );
+
+        window.addEventListener(
+            "aither:model-change",
+            () => {
+                const element = $("#settingsAssistant");
+
+                if (element) {
+                    element.textContent = getAssistantName();
+                }
+            }
+        );
+    }
+
+    /* =====================================================
+       INITIALIZATION
+       ===================================================== */
+
+    function init() {
+        if (initialized) return;
+
+        initialized = true;
+
+        loadPrefs();
+        applyPrefs();
+
+        injectStyles();
+        ensureModal();
+        ensureUpdateBanner();
+
+        bindEvents();
+        initUpdates();
+
+        console.log(
+            `[${CONFIG.company}] Settings ${CONFIG.appVersion} initialized.`
+        );
+    }
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", () => {
-            Settings.init();
+        document.addEventListener("DOMContentLoaded", init, {
+            once: true
         });
     } else {
-        Settings.init();
+        init();
     }
+
+    return {
+        init,
+        open,
+        close,
+        renderSettings,
+        getPreferences,
+        setPreference,
+        saveName,
+        refreshProfile,
+        refreshSubscription,
+        exportConversations,
+        clearLocalHistory,
+        resetPassword,
+        signOutAll,
+        deleteAccount,
+        installApp,
+        checkForUpdates,
+        applyUpdate,
+        getAssistantName,
+        getVersion: () => CONFIG.appVersion
+    };
 
 })();
