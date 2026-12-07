@@ -2,7 +2,7 @@
 /* =====================================================
    AITHER — NEXORA ONE + NEXORA OMNI V1
    Secure AI Chat Backend
-   Version 3.7.0
+   Version 3.7.1
 
    Supabase Authentication + Conversation Storage
    Supabase Private Storage Attachments
@@ -45,6 +45,12 @@ const GROQ_TIMEOUT_MS = Math.min(
 const GEMINI_ATTEMPT_TIMEOUT_MS = Math.min(
     Number(process.env.GEMINI_ATTEMPT_TIMEOUT_MS) || 10000,
     12000
+);
+
+/* Image generation has its own timeout. */
+const IMAGE_GENERATION_TIMEOUT_MS = Math.min(
+    Number(process.env.IMAGE_GENERATION_TIMEOUT_MS) || 45000,
+    55000
 );
 
 const GEMINI_THINKING_LEVEL = ["LOW", "MEDIUM", "HIGH"].includes(
@@ -144,9 +150,6 @@ const GEMINI_FILE_MIME_TYPES = new Set([
  * their respective missions and their complementary roles.
  *
  * These prompts remain private on the server.
- *
- * Frontend files prompt.js and prompt-omni.js are not
- * imported here because they are browser-side scripts.
  */
 
 /* =====================================================
@@ -162,7 +165,7 @@ de modèles NEXORA.
 
 IDENTITÉ ET ORIGINE
 
-Tu es le premier modèle officiel de la gamme NEXORA.
+Tu es le premier modèle officiel de cette gamme.
 
 Ton existence marque le début du développement de
 l'écosystème d'intelligence artificielle d'AITHER Intelligence.
@@ -1831,7 +1834,10 @@ async function generateNanoBananaImage(
 
     let lastError = null;
 
-    for (const key of keys) {
+    for (let index = 0; index < keys.length; index++) {
+        const key = keys[index];
+        const keyName = index === 0 ? "PRIMARY" : "BACKUP";
+
         try {
             const response = await fetch(
                 `${GEMINI_API_URL}${NANO_BANANA_MODEL}:generateContent`,
@@ -1852,7 +1858,7 @@ async function generateNanoBananaImage(
                         }
                     }),
                     signal: AbortSignal.timeout(
-                        GEMINI_ATTEMPT_TIMEOUT_MS
+                        IMAGE_GENERATION_TIMEOUT_MS
                     )
                 }
             );
@@ -1860,19 +1866,37 @@ async function generateNanoBananaImage(
             const data = await readResponse(response);
 
             if (!response.ok) {
+                const providerError = data?.error || {};
+
+                console.error(
+                    "[AITHER IMAGE PROVIDER ERROR]",
+                    {
+                        key: keyName,
+                        model: NANO_BANANA_MODEL,
+                        status: response.status,
+                        code: providerError.status || null,
+                        message: String(
+                            providerError.message || "No provider message"
+                        ).slice(0, 500)
+                    }
+                );
+
                 const error = createBackendError(
-                    "IMAGE_GENERATION_FAILED",
+                    "IMAGE_PROVIDER_ERROR",
                     502,
-                    "IMAGE_GENERATION_FAILED"
+                    "IMAGE_PROVIDER_ERROR"
                 );
 
                 error.providerStatus = response.status;
+                error.providerCode = providerError.status || null;
 
                 throw error;
             }
 
+            const candidate = data?.candidates?.[0];
+
             const parts =
-                data?.candidates?.[0]?.content?.parts || [];
+                candidate?.content?.parts || [];
 
             const imagePart = parts.find(part =>
                 part.inlineData?.data &&
@@ -1880,12 +1904,26 @@ async function generateNanoBananaImage(
             );
 
             const textReply = parts
-                .filter(part => typeof part.text === "string")
+                .filter(part =>
+                    typeof part.text === "string" &&
+                    !part.thought
+                )
                 .map(part => part.text)
                 .join("")
                 .trim();
 
             if (!imagePart) {
+                console.error(
+                    "[AITHER IMAGE OUTPUT MISSING]",
+                    {
+                        key: keyName,
+                        model: NANO_BANANA_MODEL,
+                        finishReason: candidate?.finishReason || null,
+                        blockReason:
+                            data?.promptFeedback?.blockReason || null
+                    }
+                );
+
                 throw createBackendError(
                     "IMAGE_OUTPUT_MISSING",
                     502,
@@ -1917,19 +1955,33 @@ async function generateNanoBananaImage(
         } catch (error) {
             lastError = error;
 
+            const timeout = isTimeoutError(error);
+
             console.error(
                 "[AITHER IMAGE ATTEMPT FAILED]",
                 {
+                    key: keyName,
+                    model: NANO_BANANA_MODEL,
                     code: error.code || "UNKNOWN_ERROR",
-                    status: error.providerStatus || null
+                    errorName: error.name || null,
+                    providerStatus: error.providerStatus || null,
+                    timeout
                 }
             );
+
+            if (timeout) {
+                lastError = createBackendError(
+                    "IMAGE_GENERATION_TIMEOUT",
+                    504,
+                    "IMAGE_GENERATION_TIMEOUT"
+                );
+            }
         }
     }
 
     throw createBackendError(
         lastError?.code || "IMAGE_GENERATION_FAILED",
-        502,
+        lastError?.status || 502,
         lastError?.code || "IMAGE_GENERATION_FAILED"
     );
 }
@@ -2055,6 +2107,14 @@ export default async function handler(req, res) {
                     success: false,
                     code: "INVALID_IMAGE_PROMPT",
                     error: "Décris l'image à générer ou à modifier."
+                });
+            }
+
+            if (requestedModel !== "nexora-omni") {
+                return res.status(403).json({
+                    success: false,
+                    code: "FEATURE_REQUIRES_NEXORA_OMNI",
+                    error: "La génération d'image nécessite NEXORA OMNI V1."
                 });
             }
 
@@ -2326,11 +2386,12 @@ export default async function handler(req, res) {
 
         } else if (
             code === "IMAGE_GENERATION_FAILED" ||
+            code === "IMAGE_PROVIDER_ERROR" ||
             code === "IMAGE_OUTPUT_MISSING" ||
             code === "IMAGE_OUTPUT_INVALID"
         ) {
             message =
-                "La génération d'image a échoué. Réessaie avec une autre demande.";
+                "La génération d'image a échoué. Consulte les journaux pour connaître la cause.";
 
         } else if (status === 429) {
             message =
