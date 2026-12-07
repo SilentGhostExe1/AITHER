@@ -2,6 +2,7 @@
 
 // ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
 // Fallbacks texte + Nano Banana + Pollinations + Audio / PDF / Image / Vidéo
+// COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -167,20 +168,31 @@ async function callGeminiWithFallback(contents, isImageGen = false){
 async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
 
-  // 1. IMAGE DEMANDÉE -> Nano Banana d'abord, sinon Pollinations
+  // 1. IMAGE DEMANDÉE -> Pollinations en priorité pour WhatsApp (URL publique, Baileys l'envoie direct)
+  // Nano Banana en secours si tu veux la qualité, mais Pollinations est plus fiable sur WhatsApp
   const intent = detectImageIntent(lastText);
-  if(intent.isImage && !extra.mediaUrl){
+  const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
+  if(intent.isImage && !hasMedia){
+    // Essaie Nano Banana d'abord (qualité), sinon Pollinations
     try{
       const contents = [{ role:"user", parts:[{ text: `Génère cette image: ${lastText}. Type: ${intent.type}` }] }];
       const result = await callGeminiWithFallback(contents, true);
       if(result.imageData) return { reply: `Voilà ${intent.type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`, imageUrl: result.imageData, model: "NEXORA OMNI V1 + Nano Banana" };
       if(result.reply) return { reply: result.reply, imageUrl: null, model: "NEXORA OMNI V1 + Nano Banana" };
-    }catch{}
+    }catch(e){ console.log("[OMNI] Nano Banana échoué, fallback Pollinations:", e.message); }
     return { reply: `Ok, je génère ton ${intent.type.toLowerCase()}... 🎨`, imageUrl: buildPollinationsUrl(lastText, intent.type), model: "NEXORA OMNI V1 + Pollinations" };
   }
 
-  // 2. TEXTE + MEDIA (audio / pdf / image / vidéo)
-  const mediaPart = await fetchMediaForGemini(extra.mediaUrl);
+  // 2. TEXTE + MEDIA (audio / pdf / image / vidéo) - COMPAT RAILWAY
+  let mediaPart = null;
+  if (extra.mediaBase64) {
+    // Railway Baileys envoie déjà le base64, pas besoin de télécharger
+    mediaPart = { inlineData: { mimeType: extra.mediaMime || "audio/ogg", data: extra.mediaBase64 } };
+    console.log("[OMNI] Media base64 reçu de Railway:", extra.mediaType, "taille:", extra.mediaBase64.length, "mime:", extra.mediaMime);
+  } else if (extra.mediaUrl) {
+    mediaPart = await fetchMediaForGemini(extra.mediaUrl);
+  }
+
   const contents = messagesToSend.map((m, i) => {
     const isLast = i === messagesToSend.length-1;
     const parts = [{ text: m.content }];
@@ -212,7 +224,30 @@ export default async function handler(req, res) {
   if(!secret) return res.status(500).json({success:false, error:"Erreur interne."});
   if(req.headers["x-bot-secret"]!==secret) return res.status(401).json({success:false, error:"Non autorisé."});
 
-  // ===== MEDIA : IMAGE / AUDIO / VOCAL / PDF / VIDÉO - OMNI LIT VRAIMENT =====
+  // ===== NOUVEAU : RAILWAY BAILEYS ENVOIE mediaBase64 + mediaType + messages ENSEMBLE =====
+  // C'est le cas principal maintenant : vocal / photo / pdf arrivent AVEC les messages
+  if (req.body?.mediaBase64 || req.body?.mediaType) {
+    const mediaType = req.body?.mediaType || req.body?.type || "audio";
+    const mediaMime = req.body?.mediaMime || (mediaType === "audio" ? "audio/ogg" : mediaType === "image" ? "image/jpeg" : mediaType === "video" ? "video/mp4" : "application/pdf");
+    const messagesFromRailway = cleanMessages(req.body?.messages);
+    const fallbackText = mediaType === "image" ? "Analyse cette image en détail et réponds en court"
+      : mediaType === "document" ? "Lis ce document / PDF et résume-le en court"
+      : mediaType === "video" ? "Analyse cette vidéo et réponds en court"
+      : "Transcris ce vocal et réponds à ce que la personne dit";
+    const messagesToUse = messagesFromRailway || [{ role:"user", content: req.body?.caption || req.body?.text || fallbackText }];
+    console.log("[WHATSAPP MEDIA]", mediaType, mediaMime, "base64 len:", req.body?.mediaBase64?.length || 0);
+    try {
+      const { reply, imageUrl } = await callOMNI(messagesToUse, { mediaBase64: req.body.mediaBase64, mediaMime, mediaType });
+      const isSuspect = checkSuspect(messagesToUse[messagesToUse.length-1].content);
+      addToStats('whatsapp', messagesToUse[messagesToUse.length-1].content, isSuspect);
+      return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, modelUsed:"NEXORA OMNI V1", suspect:isSuspect });
+    } catch(e){
+      console.error("[WHATSAPP MEDIA ERROR]", e.message);
+      return res.status(200).json({ success:true, reply: formatForWhatsApp("📸 J'ai reçu ton média, mais je n'ai pas pu le lire. Envoie-moi aussi ta question en texte, je te réponds tout de suite. Je suis OMNI V1 🚀"), fallback:true });
+    }
+  }
+
+  // ===== ANCIEN FORMAT : MEDIA SEUL SANS MESSAGES (type + mediaUrl) =====
   const incomingType = req.body?.type || req.body?.messageType;
   const mediaUrl = req.body?.mediaUrl || req.body?.imageUrl || req.body?.audioUrl || req.body?.fileUrl || null;
   if(incomingType==="image" || incomingType==="audio" || incomingType==="voice" || incomingType==="document" || incomingType==="video"){
