@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -5,9 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <meta name="theme-color" content="#090a0d">
-    <meta name="description" content="AITHER — Découvrez NEXORA ONE, votre assistant intelligent.">
+    <meta name="description" content="AITHER — Découvrez NEXORA ONE et NEXORA OMNI V1, les modèles intelligents d'AITHER.">
 
-    <title>AITHER — NEXORA ONE</title>
+    <title>AITHER — Intelligence artificielle</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -116,8 +117,6 @@
 
             <div class="history-list" id="historyList">
 
-                <!-- Les conversations seront ajoutées par app.js -->
-
                 <div class="history-empty" id="historyEmpty">
 
                     <svg viewBox="0 0 24 24" fill="none">
@@ -215,11 +214,14 @@
 
             <div class="topbar-center">
 
-                <button class="model-selector" id="modelSelector">
+                <button class="model-selector"
+                        id="modelSelector"
+                        type="button"
+                        aria-label="Sélectionner un modèle">
 
                     <span class="model-status"></span>
 
-                    <span>NEXORA ONE</span>
+                    <span id="selectedModelName">NEXORA ONE</span>
 
                     <svg viewBox="0 0 24 24" fill="none">
                         <path d="M7 10L12 15L17 10"
@@ -283,7 +285,7 @@
                         Bonjour<span class="welcome-user" id="welcomeUser"></span>.
                     </h1>
 
-                    <h2>
+                    <h2 id="welcomeTitle">
                         Que souhaitez-vous explorer aujourd'hui ?
                     </h2>
 
@@ -294,7 +296,7 @@
 
                 </div>
 
-                <!-- Suggestions -->
+                <!-- Suggestions dynamiques -->
 
                 <div class="suggestions" id="suggestions">
 
@@ -393,10 +395,7 @@
 
                 <div class="messages-list" id="messagesList">
 
-                    <!--
-                    Les messages utilisateur et IA
-                    seront générés par app.js.
-                    -->
+                    <!-- Messages générés par app.js -->
 
                 </div>
 
@@ -406,7 +405,10 @@
 
                     <div class="typing-content">
 
-                        <span>NEXORA ONE réfléchit</span>
+                        <span>
+                            <span id="typingModelName">NEXORA ONE</span>
+                            réfléchit
+                        </span>
 
                         <div class="typing-dots">
                             <i></i>
@@ -434,7 +436,6 @@
 
                 <div class="attachment-preview hidden"
                      id="attachmentPreview">
-
                 </div>
 
                 <div class="composer-input-row">
@@ -442,7 +443,7 @@
                     <textarea
                         id="promptInput"
                         class="prompt-input"
-                        placeholder="Écrivez votre message à NEXORA ONE..."
+                        placeholder="Écrivez votre message..."
                         rows="1"
                         maxlength="12000"
                         aria-label="Votre message"
@@ -456,6 +457,7 @@
 
                         <button class="composer-tool"
                                 id="attachmentButton"
+                                type="button"
                                 aria-label="Ajouter un fichier">
 
                             <svg viewBox="0 0 24 24" fill="none">
@@ -476,6 +478,7 @@
 
                         <button class="composer-tool optional-tool"
                                 id="webSearchButton"
+                                type="button"
                                 aria-label="Recherche web"
                                 title="Recherche web">
 
@@ -498,6 +501,7 @@
 
                         <button class="composer-tool microphone-button"
                                 id="microphoneButton"
+                                type="button"
                                 aria-label="Dictée vocale"
                                 title="Dictée vocale">
 
@@ -515,6 +519,7 @@
 
                         <button class="send-button"
                                 id="sendButton"
+                                type="button"
                                 aria-label="Envoyer le message"
                                 disabled>
 
@@ -535,7 +540,7 @@
             </div>
 
             <div class="composer-disclaimer">
-                NEXORA ONE peut commettre des erreurs.
+                Les réponses de l'IA peuvent contenir des erreurs.
                 Vérifiez les informations importantes.
             </div>
 
@@ -549,9 +554,7 @@
 <!-- ARRIÈRE-PLAN DU MENU MOBILE -->
 <!-- ================================= -->
 
-<div class="sidebar-overlay"
-     id="sidebarOverlay">
-</div>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
 
 <!-- ================================= -->
 <!-- MENU PROFIL -->
@@ -574,25 +577,27 @@
 
     <div class="profile-menu-divider"></div>
 
-    <button class="profile-menu-item" id="accountButton">
+    <button class="profile-menu-item" id="accountButton" type="button">
         <span>Mon compte</span>
     </button>
 
-    <button class="profile-menu-item" id="subscriptionButton">
+    <button class="profile-menu-item" id="subscriptionButton" type="button">
         <span>Abonnement et crédits</span>
     </button>
 
-    <button class="profile-menu-item" id="settingsButton">
+    <button class="profile-menu-item" id="settingsButton" type="button">
         <span>Paramètres</span>
     </button>
 
-    <button class="profile-menu-item" id="helpButton">
+    <button class="profile-menu-item" id="helpButton" type="button">
         <span>Aide et assistance</span>
     </button>
 
     <div class="profile-menu-divider"></div>
 
-    <button class="profile-menu-item danger" id="logoutButton">
+    <button class="profile-menu-item danger"
+            id="logoutButton"
+            type="button">
         <span>Se déconnecter</span>
     </button>
 
@@ -612,6 +617,7 @@
 
             <button class="icon-button"
                     id="closeSearchModal"
+                    type="button"
                     aria-label="Fermer">
 
                 <svg viewBox="0 0 24 24" fill="none">
@@ -645,9 +651,7 @@
 
         </div>
 
-        <div class="search-results" id="searchResults">
-
-        </div>
+        <div class="search-results" id="searchResults"></div>
 
     </div>
 
@@ -666,7 +670,7 @@
 </div>
 
 <!-- ================================= -->
-<!-- SCRIPTS -->
+<!-- SCRIPTS PRINCIPAUX -->
 <!-- ================================= -->
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -679,39 +683,114 @@
 <script src="subscription.js"></script>
 <script src="app.js"></script>
 
+<!-- ================================= -->
+<!-- SERVICE WORKER / PWA -->
+<!-- ================================= -->
+
 <script>
 if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/sw.js").catch(console.error);
+        navigator.serviceWorker.register("/sw.js")
+            .catch(error => {
+                console.error("AITHER Service Worker:", error);
+            });
     });
 }
 </script>
 
-<!-- TAUX RÉELS AITHER -> RAILWAY -->
+<!-- ================================= -->
+<!-- INTÉGRATION RAILWAY
+     Connexion du site au bot AITHER
+===================================== -->
+
 <script>
-const RAILWAY_URL = "https://aither-bot-production.up.railway.app";
-function sendRealAppRate(text) {
-  fetch(RAILWAY_URL + "/api/app-message", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source: "app", text: (text || "").slice(0, 500) })
-  }).catch(()=>{});
-}
-document.getElementById("sendButton")?.addEventListener("click", () => {
-  const input = document.getElementById("promptInput");
-  if (input && input.value.trim()) sendRealAppRate(input.value);
-});
-document.getElementById("promptInput")?.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    const input = document.getElementById("promptInput");
-    if (input && input.value.trim()) sendRealAppRate(input.value);
-  }
-});
-document.querySelectorAll(".suggestion-card").forEach(btn => {
-  btn.addEventListener("click", () => {
-    sendRealAppRate(btn.getAttribute("data-prompt") || "suggestion");
-  });
-});
+(() => {
+
+    "use strict";
+
+    const RAILWAY_URL =
+        "https://aither-bot-production.up.railway.app";
+
+    function sendRealAppRate(text) {
+
+        const message = String(text || "").trim();
+
+        if (!message) return;
+
+        fetch(RAILWAY_URL + "/api/app-message", {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+
+                source: "app",
+
+                text: message.slice(0, 500)
+
+            })
+
+        }).catch(error => {
+
+            console.warn(
+                "AITHER Railway integration:",
+                error
+            );
+
+        });
+
+    }
+
+    const sendButton =
+        document.getElementById("sendButton");
+
+    const promptInput =
+        document.getElementById("promptInput");
+
+    if (sendButton && promptInput) {
+
+        sendButton.addEventListener("click", () => {
+
+            if (promptInput.value.trim()) {
+                sendRealAppRate(promptInput.value);
+            }
+
+        });
+
+        promptInput.addEventListener("keydown", event => {
+
+            if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.isComposing
+            ) {
+
+                if (promptInput.value.trim()) {
+                    sendRealAppRate(promptInput.value);
+                }
+
+            }
+
+        });
+
+    }
+
+    document.querySelectorAll(".suggestion-card").forEach(button => {
+
+        button.addEventListener("click", () => {
+
+            sendRealAppRate(
+                button.getAttribute("data-prompt") || "suggestion"
+            );
+
+        });
+
+    });
+
+})();
 </script>
 
 </body>
