@@ -1,8 +1,9 @@
 
 /* ==========================================
-   AITHER — NEXORA ONE MODEL SELECTOR
+   AITHER — OFFICIAL MODEL SELECTOR
+   NEXORA ONE + NEXORA OMNI V1
    Responsive Frontend Model Management
-   Version 1.1.0
+   Version 1.2.0
 ========================================== */
 
 (function () {
@@ -13,14 +14,58 @@
 
   const AITHER = window.AITHER || (window.AITHER = {});
 
+  const OFFICIAL_MODELS = {
+    "nexora-one": {
+      id: "nexora-one",
+      name: "NEXORA ONE"
+    },
+    "nexora-omni": {
+      id: "nexora-omni",
+      name: "NEXORA OMNI V1"
+    }
+  };
+
   AITHER.models = [];
   AITHER.selectedModel =
-    localStorage.getItem(STORAGE_KEY) || null;
+    localStorage.getItem(STORAGE_KEY) || "nexora-one";
 
-  let selector;
-  let menu;
-  let list;
+  let selector = null;
+  let menu = null;
+  let list = null;
   let isLoading = false;
+  let loadPromise = null;
+
+  /* ==========================================
+     OFFICIAL MODEL INFORMATION
+  ========================================== */
+
+  function normalizeModel(model) {
+    if (!model || typeof model.id !== "string") {
+      return null;
+    }
+
+    const official = OFFICIAL_MODELS[model.id];
+
+    if (!official) {
+      return null;
+    }
+
+    return {
+      ...model,
+      id: official.id,
+      name: official.name
+    };
+  }
+
+  function getModelName(modelId) {
+    const model = AITHER.models.find(
+      item => item.id === modelId
+    );
+
+    if (model) return model.name;
+
+    return OFFICIAL_MODELS[modelId]?.name || "NEXORA ONE";
+  }
 
   /* ==========================================
      RESPONSIVE STYLES
@@ -40,19 +85,14 @@
         max-height: min(430px, calc(100vh - 100px));
         overflow-x: hidden;
         overflow-y: auto;
-
         padding: 10px;
-
         background: #17171c;
         border: 1px solid rgba(255,255,255,.10);
         border-radius: 16px;
-
         box-shadow: 0 18px 55px rgba(0,0,0,.45);
-
         z-index: 10000;
         display: none;
         color: #fff;
-
         box-sizing: border-box;
         overscroll-behavior: contain;
         scrollbar-width: thin;
@@ -87,23 +127,18 @@
       .aither-model-item {
         width: 100%;
         min-width: 0;
-
         border: 0;
         background: transparent;
         color: #f4f4f7;
-
         padding: 13px 11px;
-
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-
         text-align: left;
         border-radius: 10px;
         cursor: pointer;
         transition: background .18s ease;
-
         box-sizing: border-box;
       }
 
@@ -187,17 +222,47 @@
   }
 
   /* ==========================================
+     UPDATE SELECTOR LABEL
+  ========================================== */
+
+  function updateSelectorLabel() {
+    if (!selector) return;
+
+    const name = getModelName(AITHER.selectedModel);
+
+    const label = selector.querySelector(
+      "#selectedModelName"
+    ) || selector.querySelector("span:nth-child(2)");
+
+    if (label) {
+      label.textContent = name;
+    } else {
+      const spans = selector.querySelectorAll("span");
+
+      if (spans.length > 1) {
+        spans[1].textContent = name;
+      }
+    }
+  }
+
+  /* ==========================================
      CREATE MENU
   ========================================== */
 
   function createMenu() {
+    if (document.getElementById("aitherModelMenu")) {
+      menu = document.getElementById("aitherModelMenu");
+      list = menu.querySelector("#aitherModelList");
+      return;
+    }
+
     menu = document.createElement("div");
     menu.className = "aither-model-menu";
     menu.id = "aitherModelMenu";
 
     menu.innerHTML = `
       <div class="aither-model-heading">
-        Modèles disponibles
+        Modèles AITHER
       </div>
 
       <div id="aitherModelList">
@@ -297,7 +362,7 @@
   ========================================== */
 
   async function loadModels() {
-    if (isLoading) return;
+    if (loadPromise) return loadPromise;
 
     isLoading = true;
 
@@ -307,77 +372,99 @@
       </div>
     `;
 
-    try {
-      const response = await fetch(API_URL, {
-        method: "GET",
-        headers: {
-          "Accept": "application/json"
+    loadPromise = (async () => {
+      try {
+        const response = await fetch(API_URL, {
+          method: "GET",
+          headers: {
+            "Accept": "application/json"
+          }
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(
+            data.error || "Impossible de charger les modèles."
+          );
         }
-      });
 
-      const data = await response.json();
+        if (!Array.isArray(data.models)) {
+          throw new Error("Liste des modèles invalide.");
+        }
 
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.error || "Impossible de charger les modèles."
+        const models = data.models
+          .map(normalizeModel)
+          .filter(Boolean);
+
+        // Ne jamais afficher des modèles non autorisés
+        // dans le catalogue public AITHER.
+        AITHER.models = Object.values(OFFICIAL_MODELS)
+          .map(official =>
+            models.find(model => model.id === official.id)
+          )
+          .filter(Boolean);
+
+        if (AITHER.models.length === 0) {
+          throw new Error(
+            "Aucun modèle AITHER disponible actuellement."
+          );
+        }
+
+        const savedModelExists = AITHER.models.some(
+          model => model.id === AITHER.selectedModel
         );
+
+        if (!savedModelExists) {
+          const defaultModel = AITHER.models.find(
+            model => model.id === "nexora-one"
+          ) || AITHER.models[0];
+
+          AITHER.selectedModel = defaultModel.id;
+
+          localStorage.setItem(
+            STORAGE_KEY,
+            AITHER.selectedModel
+          );
+        }
+
+        updateSelectorLabel();
+        renderModels();
+        positionMenu();
+
+        notifyModelChange(AITHER.selectedModel);
+
+        return AITHER.models;
+
+      } catch (error) {
+        console.error("AITHER Models:", error);
+
+        list.innerHTML = `
+          <div class="aither-model-message">
+            Impossible de charger les modèles.
+            <br>
+            Vérifiez votre connexion et réessayez.
+            <br>
+            <button class="aither-model-retry" type="button">
+              Réessayer
+            </button>
+          </div>
+        `;
+
+        list.querySelector(".aither-model-retry")
+          ?.addEventListener("click", () => {
+            loadModels();
+          });
+
+        throw error;
+
+      } finally {
+        isLoading = false;
+        loadPromise = null;
       }
+    })();
 
-      if (!Array.isArray(data.models)) {
-        throw new Error("Liste des modèles invalide.");
-      }
-
-      AITHER.models = data.models.filter(model =>
-        model &&
-        typeof model.id === "string" &&
-        model.id.length > 0
-      );
-
-      if (AITHER.models.length === 0) {
-        throw new Error(
-          "Aucun modèle disponible actuellement."
-        );
-      }
-
-      const savedModelExists = AITHER.models.some(
-        model => model.id === AITHER.selectedModel
-      );
-
-      if (!savedModelExists) {
-        AITHER.selectedModel = AITHER.models[0].id;
-
-        localStorage.setItem(
-          STORAGE_KEY,
-          AITHER.selectedModel
-        );
-      }
-
-      renderModels();
-      positionMenu();
-
-      notifyModelChange(AITHER.selectedModel);
-
-    } catch (error) {
-      console.error("AITHER Models:", error);
-
-      list.innerHTML = `
-        <div class="aither-model-message">
-          Impossible de charger les modèles.
-          <br>
-          Vérifie ta connexion et réessaie.
-          <br>
-          <button class="aither-model-retry" type="button">
-            Réessayer
-          </button>
-        </div>
-      `;
-
-      list.querySelector(".aither-model-retry")
-        .addEventListener("click", loadModels);
-
-    } finally {
-      isLoading = false;
-    }
+    return loadPromise;
   }
 
   /* ==========================================
@@ -385,6 +472,8 @@
   ========================================== */
 
   function renderModels() {
+    if (!list) return;
+
     list.innerHTML = "";
 
     AITHER.models.forEach(model => {
@@ -398,11 +487,16 @@
         "aither-model-item" +
         (isSelected ? " selected" : "");
 
+      button.setAttribute(
+        "aria-pressed",
+        String(isSelected)
+      );
+
       const info = document.createElement("div");
 
       const name = document.createElement("div");
       name.className = "aither-model-name";
-      name.textContent = model.name || model.id;
+      name.textContent = model.name;
 
       const provider = document.createElement("div");
       provider.className = "aither-model-provider";
@@ -435,13 +529,19 @@
 
     if (!model) return;
 
+    const changed = AITHER.selectedModel !== modelId;
+
     AITHER.selectedModel = modelId;
 
     localStorage.setItem(STORAGE_KEY, modelId);
 
+    updateSelectorLabel();
     renderModels();
-    notifyModelChange(modelId);
     closeMenu();
+
+    if (changed) {
+      notifyModelChange(modelId);
+    }
   }
 
   /* ==========================================
@@ -457,7 +557,8 @@
       new CustomEvent("aither:model-change", {
         detail: {
           modelId,
-          model
+          model,
+          modelName: getModelName(modelId)
         }
       })
     );
@@ -482,6 +583,8 @@
 
     selector.setAttribute("aria-haspopup", "true");
     selector.setAttribute("aria-expanded", "false");
+
+    updateSelectorLabel();
 
     selector.addEventListener("click", toggleMenu);
 
@@ -522,6 +625,9 @@
         }
       );
     }
+
+    // Chargement immédiat du catalogue.
+    loadModels().catch(() => {});
   }
 
   /* ==========================================
@@ -533,6 +639,7 @@
     loadModels,
     selectModel,
     getSelectedModel: () => AITHER.selectedModel,
+    getSelectedModelName: () => getModelName(AITHER.selectedModel),
     getModels: () => [...AITHER.models]
   };
 
