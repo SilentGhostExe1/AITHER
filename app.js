@@ -2,13 +2,15 @@
 /* =====================================================
    AITHER — NEXORA ONE / NEXORA OMNI V1
    Application Engine
-   Version 1.8.0
+   Version 1.9.0
 
    Supabase Authentication
    Multi-Model Integration
    Dynamic Model Welcome
    Supabase Storage Attachments
    Gemini Web Search Integration
+   Nano Banana Image Generation
+   Generated Image Rendering
    Source Rendering
    Settings & Subscription Integration
    UI Compatibility & Request Protection
@@ -352,7 +354,38 @@ function syncModelCapabilities() {
 
 
 /* =====================================================
-   5. PROFILE
+   5. IMAGE GENERATION DETECTION
+===================================================== */
+
+/*
+   Détecte les demandes explicites de création d'images.
+
+   Cette détection sert uniquement à router la demande
+   vers l'action generate-image du backend.
+
+   Elle ne génère pas l'image dans le navigateur.
+*/
+
+function isImageGenerationRequest(prompt) {
+    const text = String(prompt || "").trim();
+
+    if (!text) return false;
+
+    const actionPattern =
+        /\b(génère|générer|génération|crée|créer|création|dessine|dessiner|fabrique|produis|produire|imagine|illustrer|illustre|generate|generating|create|creating|draw|drawing|illustrate|make)\b/i;
+
+    const imagePattern =
+        /\b(image|images|illustration|illustrations|visuel|visuels|photo|photos|picture|pictures|image\s+art|artwork)\b/i;
+
+    return (
+        actionPattern.test(text) &&
+        imagePattern.test(text)
+    );
+}
+
+
+/* =====================================================
+   6. PROFILE
 ===================================================== */
 
 function initializeProfile() {
@@ -391,7 +424,7 @@ function initializeProfile() {
 
 
 /* =====================================================
-   6. USER-SPECIFIC LOCAL STORAGE
+   7. USER-SPECIFIC LOCAL STORAGE
 ===================================================== */
 
 function configureUserStorage(userId) {
@@ -473,7 +506,7 @@ function getConversationById(id) {
 
 
 /* =====================================================
-   7. CREATE / OPEN / DELETE CONVERSATIONS
+   8. CREATE / OPEN / DELETE CONVERSATIONS
 ===================================================== */
 
 function createConversation() {
@@ -573,7 +606,7 @@ function deleteConversation(id) {
 
 
 /* =====================================================
-   8. RENDER HISTORY
+   9. RENDER HISTORY
 ===================================================== */
 
 function renderHistory() {
@@ -635,7 +668,7 @@ function renderHistory() {
 
 
 /* =====================================================
-   9. DYNAMIC MODEL WELCOME
+   10. DYNAMIC MODEL WELCOME
 ===================================================== */
 
 function renderWelcomeSuggestions(suggestions) {
@@ -882,7 +915,7 @@ function refreshWelcomeForSelectedModel(forceRefresh = false) {
 
 
 /* =====================================================
-   10. WELCOME SCREEN
+   11. WELCOME SCREEN
 ===================================================== */
 
 function showWelcomeScreen() {
@@ -927,7 +960,7 @@ function showWelcomeScreen() {
 
 
 /* =====================================================
-   11. MESSAGE TITLE
+   12. MESSAGE TITLE
 ===================================================== */
 
 function updateConversationTitle(conversation) {
@@ -954,7 +987,7 @@ function updateConversationTitle(conversation) {
 
 
 /* =====================================================
-   12. MARKDOWN RENDERING
+   13. MARKDOWN RENDERING
 ===================================================== */
 
 function renderMarkdown(text) {
@@ -1014,7 +1047,7 @@ function renderMarkdown(text) {
 
 
 /* =====================================================
-   13. RENDER MESSAGE ATTACHMENTS
+   14. RENDER MESSAGE ATTACHMENTS
 ===================================================== */
 
 function renderMessageAttachments(wrapper, attachments) {
@@ -1041,7 +1074,48 @@ function renderMessageAttachments(wrapper, attachments) {
 
 
 /* =====================================================
-   14. WEB SOURCES
+   15. GENERATED IMAGE RENDERING
+===================================================== */
+
+function renderGeneratedImage(wrapper, imageData) {
+    if (
+        !imageData ||
+        typeof imageData !== "string" ||
+        !/^data:image\/(png|jpeg|webp);base64,/i.test(imageData)
+    ) {
+        return;
+    }
+
+    const container = document.createElement("div");
+    container.className = "message-generated-image";
+
+    const image = document.createElement("img");
+
+    image.src = imageData;
+    image.alt = "Image générée par NEXORA OMNI V1";
+    image.loading = "lazy";
+    image.decoding = "async";
+
+    image.style.display = "block";
+    image.style.width = "100%";
+    image.style.maxWidth = "640px";
+    image.style.height = "auto";
+    image.style.borderRadius = "14px";
+    image.style.objectFit = "contain";
+    image.style.marginTop = "12px";
+
+    image.addEventListener("error", () => {
+        container.remove();
+        showToast("Impossible d'afficher l'image générée.");
+    });
+
+    container.appendChild(image);
+    wrapper.appendChild(container);
+}
+
+
+/* =====================================================
+   16. WEB SOURCES
 ===================================================== */
 
 function normalizeGroundingSources(metadata) {
@@ -1111,7 +1185,7 @@ function renderMessageSources(wrapper, sources) {
 
 
 /* =====================================================
-   15. RENDER MESSAGE
+   17. RENDER MESSAGE
 ===================================================== */
 
 function renderMessage(message, animate = true) {
@@ -1162,6 +1236,10 @@ function renderMessage(message, animate = true) {
     if (isUser) {
         renderMessageAttachments(wrapper, message.attachments);
     } else {
+        if (message.imageDataUrl) {
+            renderGeneratedImage(wrapper, message.imageDataUrl);
+        }
+
         renderMessageSources(wrapper, message.sources);
 
         const actions = document.createElement("div");
@@ -1214,7 +1292,7 @@ function renderMessage(message, animate = true) {
 
 
 /* =====================================================
-   16. ADD MESSAGE
+   18. ADD MESSAGE
 ===================================================== */
 
 function addMessage(role, content, modelId = null, options = {}) {
@@ -1245,6 +1323,14 @@ function addMessage(role, content, modelId = null, options = {}) {
         message.sources = options.sources;
     }
 
+    if (
+        role === "assistant" &&
+        typeof options.imageDataUrl === "string" &&
+        /^data:image\/(png|jpeg|webp);base64,/i.test(options.imageDataUrl)
+    ) {
+        message.imageDataUrl = options.imageDataUrl;
+    }
+
     activeConversation.messages.push(message);
     activeConversation.updatedAt = Date.now();
 
@@ -1261,7 +1347,7 @@ function addMessage(role, content, modelId = null, options = {}) {
 
 
 /* =====================================================
-   17. SCROLL & LOADING
+   19. SCROLL & LOADING
 ===================================================== */
 
 function scrollToBottom() {
@@ -1314,7 +1400,7 @@ function updateSendButton() {
 
 
 /* =====================================================
-   18. MODEL SELECTION
+   20. MODEL SELECTION
 ===================================================== */
 
 window.addEventListener("aither:model-change", event => {
@@ -1355,7 +1441,7 @@ window.addEventListener("aither:model-change", event => {
 
 
 /* =====================================================
-   19. ATTACHMENT VALIDATION
+   21. ATTACHMENT VALIDATION
 ===================================================== */
 
 function validateAttachment(file) {
@@ -1422,7 +1508,7 @@ function validateAttachment(file) {
 
 
 /* =====================================================
-   20. SUPABASE STORAGE UPLOAD
+   22. SUPABASE STORAGE UPLOAD
 ===================================================== */
 
 async function uploadAttachments(files, conversationId) {
@@ -1512,14 +1598,10 @@ async function uploadAttachments(files, conversationId) {
 
 
 /* =====================================================
-   21. AUTHENTICATED AI BACKEND REQUEST
+   23. AUTHENTICATED AI BACKEND REQUEST
 ===================================================== */
 
-async function requestAIResponse(
-    conversation,
-    modelId,
-    uploadedAttachments = []
-) {
+async function getAuthenticatedAccessToken() {
     const client = getSupabaseClient();
 
     if (!client) {
@@ -1535,7 +1617,16 @@ async function requestAIResponse(
         );
     }
 
-    const accessToken = sessionData.session.access_token;
+    return sessionData.session.access_token;
+}
+
+
+async function requestAIResponse(
+    conversation,
+    modelId,
+    uploadedAttachments = []
+) {
+    const accessToken = await getAuthenticatedAccessToken();
 
     const messages = conversation.messages.map(message => ({
         role: message.role,
@@ -1620,7 +1711,121 @@ async function requestAIResponse(
 
 
 /* =====================================================
-   22. SEND MESSAGE
+   24. NANO BANANA IMAGE GENERATION REQUEST
+===================================================== */
+
+async function requestAIImage(
+    conversation,
+    prompt,
+    uploadedAttachments = []
+) {
+    if (!conversation?.id) {
+        throw new Error("Conversation introuvable.");
+    }
+
+    if (!String(prompt || "").trim()) {
+        throw new Error("La description de l'image est vide.");
+    }
+
+    if (String(prompt).length > 5000) {
+        throw new Error(
+            "La description de l'image dépasse la limite autorisée."
+        );
+    }
+
+    const accessToken = await getAuthenticatedAccessToken();
+
+    /*
+       Le backend accepte les pièces jointes d'image
+       pour les demandes de modification d'image.
+
+       Les autres types de fichiers ne sont pas transmis
+       à l'action de génération.
+    */
+
+    const imageAttachments = Array.isArray(uploadedAttachments)
+        ? uploadedAttachments.filter(file =>
+            String(file.mimeType || "").startsWith("image/")
+        )
+        : [];
+
+    const response = await fetch(AITHER.api.chat, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + accessToken
+        },
+        credentials: "same-origin",
+        body: JSON.stringify({
+            action: "generate-image",
+            modelId: "nexora-omni",
+            conversationId: conversation.id,
+            prompt: String(prompt).trim(),
+            attachments: imageAttachments
+        })
+    });
+
+    let data;
+
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error(
+            "Le serveur a renvoyé une réponse de génération invalide."
+        );
+    }
+
+    if (response.status === 401) {
+        throw new Error(
+            "Session invalide. Veuillez vous reconnecter."
+        );
+    }
+
+    if (response.status === 429) {
+        throw new Error(
+            data.error ||
+            "Limite de génération atteinte. Réessayez plus tard."
+        );
+    }
+
+    if (!response.ok || data.success === false) {
+        throw new Error(
+            data.error ||
+            data.message ||
+            "La génération de l'image a échoué."
+        );
+    }
+
+    const image = data.image || {};
+
+    const dataUrl =
+        image.dataUrl ||
+        (
+            image.base64 && image.mimeType
+                ? "data:" + image.mimeType + ";base64," + image.base64
+                : null
+        );
+
+    if (
+        typeof dataUrl !== "string" ||
+        !/^data:image\/(png|jpeg|webp);base64,/i.test(dataUrl)
+    ) {
+        throw new Error(
+            "Le serveur n'a pas renvoyé une image valide."
+        );
+    }
+
+    return {
+        imageDataUrl: dataUrl,
+        text: typeof data.text === "string"
+            ? data.text.trim()
+            : "Image générée par NEXORA OMNI V1."
+    };
+}
+
+
+/* =====================================================
+   25. SEND MESSAGE
 ===================================================== */
 
 async function sendMessage() {
@@ -1658,6 +1863,27 @@ async function sendMessage() {
 
     if (selectedFiles.length > AITHER.maxAttachments) {
         showToast("Maximum 5 fichiers.");
+        return;
+    }
+
+    /*
+       Une demande explicite de génération d'image
+       nécessite NEXORA OMNI V1.
+
+       On ne laisse pas NEXORA ONE prétendre générer
+       une image qu'il ne peut pas produire lui-même.
+    */
+
+    const imageGenerationRequested =
+        isImageGenerationRequest(text);
+
+    if (
+        imageGenerationRequested &&
+        selectedModelId !== "nexora-omni"
+    ) {
+        showToast(
+            "La génération d'images nécessite NEXORA OMNI V1. Sélectionnez ce modèle pour continuer."
+        );
         return;
     }
 
@@ -1703,22 +1929,60 @@ async function sendMessage() {
         DOM.promptInput.value = "";
         DOM.promptInput.style.height = "auto";
 
-        const result = await requestAIResponse(
-            conversation,
-            selectedModelId,
-            uploadedAttachments
-        );
+        /*
+           BRANCHE IMAGE :
+           OMNI + demande explicite de génération
+           -> action generate-image
+           -> Nano Banana côté backend
+           -> image affichée dans le message assistant.
+        */
 
-        const sources = normalizeGroundingSources(
-            result.groundingMetadata
-        );
+        if (imageGenerationRequested) {
+            showToast("NEXORA OMNI prépare votre image...");
 
-        addMessage(
-            "assistant",
-            result.reply,
-            selectedModelId,
-            { sources }
-        );
+            const imageResult = await requestAIImage(
+                conversation,
+                text,
+                uploadedAttachments
+            );
+
+            addMessage(
+                "assistant",
+                imageResult.text ||
+                    "Image générée par NEXORA OMNI V1.",
+                "nexora-omni",
+                {
+                    imageDataUrl: imageResult.imageDataUrl
+                }
+            );
+
+        } else {
+            /*
+               BRANCHE CHAT CLASSIQUE :
+               comportement normal de ONE et OMNI.
+            */
+
+            const result = await requestAIResponse(
+                conversation,
+                selectedModelId,
+                uploadedAttachments
+            );
+
+            const sources = normalizeGroundingSources(
+                result.groundingMetadata
+            );
+
+            addMessage(
+                "assistant",
+                result.reply,
+                selectedModelId,
+                { sources }
+            );
+
+            if (sources.length > 0) {
+                console.log("[AITHER WEB SEARCH SOURCES]", sources);
+            }
+        }
 
         AITHER.attachments = [];
 
@@ -1727,10 +1991,6 @@ async function sendMessage() {
         }
 
         renderAttachments();
-
-        if (sources.length > 0) {
-            console.log("[AITHER WEB SEARCH SOURCES]", sources);
-        }
 
     } catch (error) {
         console.error(
@@ -1754,7 +2014,7 @@ async function sendMessage() {
 
 
 /* =====================================================
-   23. ATTACHMENTS PREVIEW
+   26. ATTACHMENTS PREVIEW
 ===================================================== */
 
 function renderAttachments() {
@@ -1802,7 +2062,7 @@ function renderAttachments() {
 
 
 /* =====================================================
-   24. INITIALIZE ATTACHMENTS
+   27. INITIALIZE ATTACHMENTS
 ===================================================== */
 
 function initializeAttachments() {
@@ -1883,7 +2143,7 @@ function initializeAttachments() {
 
 
 /* =====================================================
-   25. WEB SEARCH CONTROL
+   28. WEB SEARCH CONTROL
 ===================================================== */
 
 function initializeWebSearch() {
@@ -1916,7 +2176,7 @@ function initializeWebSearch() {
 
 
 /* =====================================================
-   26. VOICE INPUT
+   29. VOICE INPUT
 ===================================================== */
 
 function initializeVoiceInput() {
@@ -1978,7 +2238,7 @@ function initializeVoiceInput() {
 
 
 /* =====================================================
-   27. INPUT & KEYBOARD
+   30. INPUT & KEYBOARD
 ===================================================== */
 
 function autoResizeInput() {
@@ -2020,7 +2280,7 @@ function initializeInput() {
 
 
 /* =====================================================
-   28. SUGGESTIONS
+   31. SUGGESTIONS
 ===================================================== */
 
 function initializeSuggestions() {
@@ -2044,7 +2304,7 @@ function initializeSuggestions() {
 
 
 /* =====================================================
-   29. SIDEBAR
+   32. SIDEBAR
 ===================================================== */
 
 function openSidebar() {
@@ -2067,7 +2327,7 @@ function initializeSidebar() {
 
 
 /* =====================================================
-   30. NEW CHAT
+   33. NEW CHAT
 ===================================================== */
 
 function initializeNewChat() {
@@ -2077,7 +2337,7 @@ function initializeNewChat() {
 
 
 /* =====================================================
-   31. PROFILE MENU
+   34. PROFILE MENU
 ===================================================== */
 
 function initializeProfileMenu() {
@@ -2139,7 +2399,7 @@ function initializeProfileMenu() {
 
 
 /* =====================================================
-   32. SETTINGS & SUBSCRIPTION INTEGRATION
+   35. SETTINGS & SUBSCRIPTION INTEGRATION
 ===================================================== */
 
 function initializeAccountActions() {
@@ -2190,7 +2450,7 @@ function initializeAccountActions() {
 
 
 /* =====================================================
-   33. SEARCH HISTORY
+   36. SEARCH HISTORY
 ===================================================== */
 
 function initializeHistorySearch() {
@@ -2275,7 +2535,7 @@ function initializeHistorySearch() {
 
 
 /* =====================================================
-   34. RESTORE LAST CONVERSATION
+   37. RESTORE LAST CONVERSATION
 ===================================================== */
 
 function restoreLastConversation() {
@@ -2298,7 +2558,7 @@ function restoreLastConversation() {
 
 
 /* =====================================================
-   35. KEYBOARD SHORTCUTS
+   38. KEYBOARD SHORTCUTS
 ===================================================== */
 
 function initializeKeyboardShortcuts() {
@@ -2329,7 +2589,7 @@ function initializeKeyboardShortcuts() {
 
 
 /* =====================================================
-   36. INITIALIZE INTERFACE
+   39. INITIALIZE INTERFACE
 ===================================================== */
 
 function initializeInterfaceListeners() {
@@ -2353,7 +2613,7 @@ function initializeInterfaceListeners() {
 
 
 /* =====================================================
-   37. LOAD AUTHENTICATED PROFILE
+   40. LOAD AUTHENTICATED PROFILE
 ===================================================== */
 
 async function loadAuthenticatedProfile(user) {
@@ -2395,7 +2655,7 @@ async function loadAuthenticatedProfile(user) {
 
 
 /* =====================================================
-   38. START APPLICATION FOR USER
+   41. START APPLICATION FOR USER
 ===================================================== */
 
 async function startAppForSession(session) {
@@ -2457,7 +2717,7 @@ async function startAppForSession(session) {
 
 
 /* =====================================================
-   39. AUTHENTICATION LISTENER
+   42. AUTHENTICATION LISTENER
 ===================================================== */
 
 async function initializeAITHER() {
@@ -2538,7 +2798,7 @@ async function initializeAITHER() {
 
 
 /* =====================================================
-   40. PUBLIC APPLICATION API
+   43. PUBLIC APPLICATION API
 ===================================================== */
 
 AITHER.App = {
@@ -2573,7 +2833,7 @@ AITHER.App = {
 
 
 /* =====================================================
-   41. APPLICATION START
+   44. APPLICATION START
 ===================================================== */
 
 if (document.readyState === "loading") {
