@@ -8,7 +8,11 @@ const GROQ_API_URL =
 // MODELES - ORDRE DE PRIORITE
 // 1. llama-3.1-8b-instant = 1M tokens/jour, rapide, parfait pour ONE
 // 2. openai/gpt-oss-20b = 200k tokens/jour, en secours seulement
-const MODELS = ["llama-3.1-8b-instant", "openai/gpt-oss-20b"];
+const MODELS = [
+  "qwen/qwen3.8-27b",
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b"
+];
 
 const SYSTEM_PROMPT = NEXORA_PROMPT.systemPrompt + `
 
