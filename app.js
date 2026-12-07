@@ -357,29 +357,34 @@ function syncModelCapabilities() {
    5. IMAGE GENERATION DETECTION
 ===================================================== */
 
-/*
-   Détecte les demandes explicites de création d'images.
-
-   Cette détection sert uniquement à router la demande
-   vers l'action generate-image du backend.
-
-   Elle ne génère pas l'image dans le navigateur.
-*/
-
 function isImageGenerationRequest(prompt) {
-    const text = String(prompt || "").trim();
+    const text = String(prompt || "")
+        .trim()
+        .toLowerCase();
 
     if (!text) return false;
 
-    const actionPattern =
-        /\b(génère|générer|génération|crée|créer|création|dessine|dessiner|fabrique|produis|produire|imagine|illustrer|illustre|generate|generating|create|creating|draw|drawing|illustrate|make)\b/i;
+    // Actions explicites de création visuelle.
+    const directVisualAction =
+        /\b(dessine|dessiner|dessinez|draw|drawing|illustrer|illustre|illustrate|painting|peins|peindre)\b/i;
 
-    const imagePattern =
-        /\b(image|images|illustration|illustrations|visuel|visuels|photo|photos|picture|pictures|image\s+art|artwork)\b/i;
+    // Actions de création nécessitant un sujet visuel.
+    const creationAction =
+        /\b(génère|générer|génération|crée|créer|création|fabrique|produis|produire|generate|generating|create|creating|make|making|fais|faire|réalise|réaliser|conçois|concevoir)\b/i;
+
+    // Éléments visuels concernés.
+    const visualSubject =
+        /\b(image|images|illustration|illustrations|visuel|visuels|photo|photos|picture|pictures|artwork|dessin|dessins|logo|logos|icône|icônes|icon|icons|avatar|avatars|affiche|affiches|poster|posters|bannière|bannières|banner|banners|fond d'écran|wallpaper|portrait|portraits)\b/i;
+
+    // Une demande de dessin ou d'illustration est explicite
+    // même si le mot "image" n'est pas présent.
+    if (directVisualAction.test(text)) {
+        return true;
+    }
 
     return (
-        actionPattern.test(text) &&
-        imagePattern.test(text)
+        creationAction.test(text) &&
+        visualSubject.test(text)
     );
 }
 
