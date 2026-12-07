@@ -3,7 +3,7 @@
 // ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
 // Fallbacks texte + Pollinations + Audio / PDF / Image / Vidéo
 // COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64 + mediaType + messages
-// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE | FIX CAPTION | FIX PRESENTATION | FIX GRAS UNICODE | FIX 7 MODELES IMAGE | FIX LOGO JAMAIS POLLINATIONS
+// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE V2 | FIX CAPTION | FIX PRESENTATION | FIX GRAS UNICODE | FIX 7 MODELES IMAGE | FIX LOGO JAMAIS POLLINATIONS
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -116,7 +116,7 @@ function addToStats(source,text,isSuspect){
   return STATS;
 }
 
-// ===== FIX GRAS UNICODE : "𝗿𝗲𝗳𝗮𝗶𝘀" -> "refais" =====
+// ===== FIX GRAS UNICODE =====
 function normalizeBoldUnicode(text){
   if(!text) return "";
   let out = "";
@@ -163,24 +163,28 @@ function cleanMessages(input){
   return out;
 }
 
-// ===== FIX LANGUE =====
+// ===== FIX LANGUE V2 - CORRIGÉ : FRANÇAIS AVANT ESPAGNOL, SANS "un logo" =====
 function detectUserLang(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase();
+  // 1. Créole d'abord, mots uniques
   const creole = ["mwen", "kijan", "sak pase", "fè m", "fè yon", "voye", "ankò", "mesi", "kijan ou", "ou ka", "ban m", "gade", "kote", "poukisa"];
-  const spanish = ["hola", "quiero", "gracias", "por favor", "como estas", "cómo", "hazme", "crea", "genera", "una foto", "un logo", "ayuda", "puedes"];
-  const english = ["hello", "hi there", "please", "can you", "could you", "generate", "make me", "create", "i want", "i need", "how to", "what is", "tell me", "give me", "show me", "remake", "improve", "cleaner", "stylish", "logo for", "photo of"];
   if(creole.some(w=>t.includes(w))) return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole. Do NOT use French or English." };
-  if(spanish.some(w=>t.includes(w))) return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish. Do NOT use French or English." };
-  if(english.some(w=>t.includes(w))) return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English. Do NOT use French. Do NOT say Voilà, Dis-moi, Ok je génère. Say Here's, Tell me, Ok I'm generating." };
-  const french = ["bonjour", "salut", "je veux", "je voudrais", "fais moi", "fais-moi", "peux-tu", "tu peux", "merci", "refais", "génère", "génère", "crée", "comment", "pourquoi", "c'est quoi"];
+  // 2. Français AVANT espagnol, sinon "un logo" fait croire que c'est de l'espagnol
+  const french = ["bonjour", "salut", "je veux", "je voudrais", "fais moi", "fais-moi", "peux-tu", "tu peux", "merci", "refais", "génère", "crée", "comment", "pourquoi", "c'est quoi", "fais-moi un", "un logo", "une photo", "fais moi un"];
   if(french.some(w=>t.includes(w))) return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
+  // 3. Anglais
+  const english = ["hello", "hi there", "please", "can you", "could you", "generate", "make me", "create", "i want", "i need", "how to", "what is", "tell me", "give me", "show me", "remake", "improve", "cleaner", "stylish", "logo for", "photo of"];
+  if(english.some(w=>t.includes(w))) return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English. Do NOT use French. Do NOT say Voilà, Dis-moi, Ok je génère. Say Here's, Tell me, Ok I'm generating." };
+  // 4. Espagnol en dernier, SANS "un logo" / "una foto" / "crea" / "genera" qui existent aussi en français / créole
+  const spanish = ["hola", "quiero", "gracias", "por favor", "como estas", "cómo", "hazme", "ayuda", "puedes", "necesito", "dime"];
+  if(spanish.some(w=>t.includes(w))) return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish. Do NOT use French or English." };
   if(t.trim()==="yes" || t.trim()==="yeah" || t.trim()==="yep") return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English." };
   if(t.trim()==="si" || t.trim()==="sí") return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish." };
   if(t.trim()==="wi" || t.trim()==="ok wi") return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole." };
   return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
 }
 
-// ===== OMNI COMPLET : 7 MODELES IMAGE = 7x PLUS DE QUOTA =====
+// ===== 7 MODELES IMAGE = 7x PLUS DE QUOTA =====
 const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3-flash-preview"];
 const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
 const GEMINI_IMAGE_MODELS = [
@@ -207,7 +211,6 @@ function buildPollinationsUrl(prompt, type){
   if(type==="LOGO") enhanced = `Professional minimalist vector logo for "${clean}", clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges`;
   else if(type==="POSTER") enhanced = `Professional poster design for "${clean}", vibrant colors, cinematic, high quality, clean typography, detailed`;
   else enhanced = `High quality realistic photo of ${clean}, detailed, sharp, professional photography, natural lighting, 4k`;
-  // FIX : enhance=false, sinon Pollinations réécrit ton prompt et te sort une fille / un chat
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${Math.floor(Math.random()*100000)}&model=flux&nologo=true&enhance=false`;
 }
 
@@ -222,7 +225,7 @@ async function fetchMediaForGemini(mediaUrl){
   }catch{ return null; }
 }
 
-// ===== FIX 1 : ROTATION DES 2 CLÉS + FIX NANO BANANA + FIX LANGUE =====
+// ===== ROTATION 2 CLÉS =====
 async function callGeminiWithFallback(contents, isImageGen = false, isAudio = false, langInstruction = ""){
   const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2, process.env.GOOGLE_API_KEY].filter(Boolean);
   if(keys.length === 0) throw new Error("GEMINI_API_KEY manquant dans Vercel");
@@ -285,7 +288,7 @@ async function callOMNI(messagesToSend, extra = {}) {
   };
   const R = replies[lang.code] || replies.fr;
 
-  // ===== 1. PHOTO + "REFAIS" = ÉDITION AVEC NANO BANANA =====
+  // ===== 1. PHOTO + "REFAIS" = ÉDITION =====
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
     const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") ||
@@ -325,7 +328,6 @@ async function callOMNI(messagesToSend, extra = {}) {
             model: "NEXORA OMNI V1 + Nano Banana (édition)"
           };
         }
-        // Pas d'image -> on dit la vérité, on ne tombe plus en analyse qui dit "c'est parti"
         console.log("[OMNI] Édition sans image, pas de fallback menteur");
         const failMsg = lang.code === "en" ? `I tried to remake it, but the image generation didn't return an image 😅\n\nSend it again in 1 min, I'll try again.`
           : lang.code === "ht" ? `M te eseye refè l, men jenerasyon imaj la pa voye imaj 😅\n\nVoye l ankò nan 1 min, m ap eseye ankò.`
@@ -342,7 +344,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
   }
 
-  // ===== 1B. TEXTE SEUL "oui / refais-la" SANS PHOTO =====
+  // ===== 1B. TEXTE SEUL SANS PHOTO =====
   if (!hasMedia) {
     const t = normalizeBoldUnicode(lastText).toLowerCase().trim();
     const wantsEditWithoutPhoto = (t === "oui" || t === "oui oui" || t === "wi" || t === "ok" || t === "ok fais" || t === "vas-y" || t === "vasy" || t === "yes" || t === "yeah" || t === "yep" || t === "si" || t.includes("refais") || t.includes("améliore") || t.includes("amélior") || t.includes("plus nette") || t.includes("plus styl") || t.includes("remake") || t.includes("improve")) && t.length < 80;
@@ -410,7 +412,6 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
       const VR = replies[vocalLang.code] || R;
       const intentFromJson = parsed.isImage ? { type: parsed.imageType || "IMAGE", isImage: true } : detectImageIntent(transcription);
       if (intentFromJson.isImage) {
-        // LOGO en vocal aussi = jamais Pollinations
         if (intentFromJson.type === "LOGO") {
           try {
             const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${transcription}". Clean flat design, no person, no face, centered, white background.` }] }];
@@ -440,7 +441,6 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
   // ===== 4. TEXTE : IMAGE DEMANDÉE - LOGO = JAMAIS POLLINATIONS =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
-    // LOGO : uniquement Gemini image, sinon Pollinations donne une fille / un chat
     if(intent.type === "LOGO"){
       try {
         const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${normalizeBoldUnicode(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
@@ -451,7 +451,6 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
       } catch(e) {
         console.log("[OMNI] Logo Gemini échoué:", e.message);
       }
-      // Si tous les modèles image sont en quota, on dit la vérité, on ne donne pas une fausse image
       return {
         reply: lang.code === "en" ? `I can't make your logo right now, all image models are out of quota 😅\n\nSend your logo request again in 1 hour, I'll make it with the exact name.`
           : lang.code === "ht" ? `M pa ka fè logo w kounye a, tout modèl imaj yo pa gen quota 😅\n\nVoye demann logo w ankò nan 1 èdtan, m ap fè l ak non egzak la.`
@@ -461,7 +460,6 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
         model: "NEXORA OMNI V1 (logo quota)"
       };
     }
-    // PHOTO / POSTER : Pollinations OK, avec enhance=false
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
     console.log("[OMNI] Image Pollinations:", pollinationsUrl);
     return {
