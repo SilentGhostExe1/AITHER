@@ -3,7 +3,7 @@
 // ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
 // Fallbacks texte + Pollinations + Audio / PDF / Image / Vidéo
 // COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64 + mediaType + messages
-// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE
+// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE | FIX CAPTION
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -149,14 +149,11 @@ function detectUserLang(text){
   if(creole.some(w=>t.includes(w))) return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole. Do NOT use French or English." };
   if(spanish.some(w=>t.includes(w))) return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish. Do NOT use French or English." };
   if(english.some(w=>t.includes(w))) return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English. Do NOT use French. Do NOT say Voilà, Dis-moi, Ok je génère. Say Here's, Tell me, Ok I'm generating." };
-  // Français par défaut si mots français, sinon on garde le français seulement si pas d'anglais
   const french = ["bonjour", "salut", "je veux", "je voudrais", "fais moi", "fais-moi", "peux-tu", "tu peux", "merci", "refais", "génère", "génère", "crée", "comment", "pourquoi", "c'est quoi"];
   if(french.some(w=>t.includes(w))) return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
-  // Si texte très court genre "oui / ok / yes / si", on regarde le mot lui-même
   if(t.trim()==="yes" || t.trim()==="yeah" || t.trim()==="yep") return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English." };
   if(t.trim()==="si" || t.trim()==="sí") return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish." };
   if(t.trim()==="wi" || t.trim()==="ok wi") return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole." };
-  // Par défaut : si le texte n'a pas d'accent et ressemble à de l'anglais (que des mots anglais courants), on part en anglais
   return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
 }
 
@@ -209,7 +206,6 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
           generationConfig:{ temperature:0.7, maxOutputTokens: 2000 }
         };
         if(!isImageGen){
-          // On injecte la langue dans le system_instruction à chaque appel
           body.system_instruction = { parts:[{ text: SYSTEM_PROMPT + (langInstruction ? `\n\n# CURRENT USER LANGUAGE - HIGHEST PRIORITY\n${langInstruction}\n` : "") }] };
         } else {
           body.generationConfig.responseModalities = ["TEXT", "IMAGE"];
@@ -249,7 +245,6 @@ async function callOMNI(messagesToSend, extra = {}) {
   const langInstruction = lang.instruction;
   console.log("[OMNI] Langue détectée:", lang.code, "-", lang.name, "| texte:", lastText.slice(0,80));
 
-  // Réponses fixes traduites selon la langue, pour ne plus jamais répondre "Voilà" à un anglais
   const replies = {
     en: { remade: `Here's your remade photo 🎨\nTell me if you want another version.`, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => `Here's your ${type.toLowerCase()} generated 🎨\nTell me if you want another version.` },
     es: { remade: `Aquí está tu foto rehecha 🎨\nDime si quieres otra versión.`, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => `Aquí está tu ${type.toLowerCase()} generado 🎨\nDime si quieres otra versión.` },
@@ -369,14 +364,12 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
       }
       const transcription = (parsed.transcription || "").trim();
       console.log("[OMNI] Vocal transcription:", transcription, "isImage:", parsed.isImage);
-      // La langue du vocal = langue de la transcription, pas du texte précédent
       const vocalLang = detectUserLang(transcription);
       const VR = replies[vocalLang.code] || R;
       const intentFromJson = parsed.isImage ? { type: parsed.imageType || "IMAGE", isImage: true } : detectImageIntent(transcription);
       if (intentFromJson.isImage) {
         const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
         console.log("[OMNI] Image demandée en vocal:", transcription, "->", pollinationsUrl);
-        // "J'ai entendu" traduit selon la langue du vocal
         const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
         return {
           reply: heard + VR.imageGen(intentFromJson.type),
@@ -448,7 +441,20 @@ export default async function handler(req, res) {
       : mediaType === "document" ? "Lis ce fichier et résume-le en court"
       : mediaType === "video" ? "Décris ce que tu vois dans ce fichier"
       : "Transcris ce vocal et réponds à ce que la personne dit";
-    const messagesToUse = messagesFromRailway || [{ role:"user", content: req.body?.caption || req.body?.text || fallbackText }];
+
+    // ===== FIX CAPTION : Railway met la légende dans req.body.caption, pas dans messages =====
+    // Sans ça, OMNI ne voit jamais "refais-la" et part en analyse au lieu d'édition
+    let messagesToUse = messagesFromRailway || [{ role:"user", content: req.body?.caption || req.body?.text || fallbackText }];
+    const realCaption = (req.body?.caption || req.body?.text || "").trim();
+    if (realCaption && realCaption !== fallbackText) {
+      if (messagesToUse.length > 0) {
+        messagesToUse[messagesToUse.length - 1] = { role: "user", content: realCaption };
+      } else {
+        messagesToUse = [{ role: "user", content: realCaption }];
+      }
+      console.log("[WHATSAPP MEDIA] Légende utilisée:", realCaption);
+    }
+
     console.log("[WHATSAPP MEDIA]", mediaType, mediaMime, "base64 len:", req.body?.mediaBase64?.length || 0);
     try {
       const { reply, imageUrl } = await callOMNI(messagesToUse, { mediaBase64: req.body.mediaBase64, mediaMime, mediaType });
