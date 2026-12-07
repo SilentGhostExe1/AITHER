@@ -1,9 +1,7 @@
 "use strict";
 
-// ===== OMNI V1 - UTILISE TON BACKEND AITHER, PAS GROQ =====
-// Mets ton URL exacte ici si elle est différente
-const OMNI_API_URL = process.env.AITHER_OMNI_URL || "https://aither-pi.vercel.app/api/chat";
-
+// ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
+// Fallbacks texte + Nano Banana + Pollinations + Audio / PDF / Image / Vidéo
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -59,7 +57,7 @@ Don't volunteer technical details about the model. Share them only if asked, hon
 Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse, accessing accounts that don't belong to the user. Refuse politely and offer a legitimate alternative.
 `;
 
-// ===== STATS (gardé comme avant) =====
+// ===== STATS =====
 let STATS = { whatsappToday: 0, appToday: 0, totalMessages: 0, suspects: 0, lastSuspect: null, lastSuspectText: null, days: {}, lastUpdate: null };
 const MOTS_SUSPECTS = ['hack','pirater','pirate','arnaque','escroquer','mot de passe','carte bancaire','code secret','spam','voler','crack','phishing','drogue','bombe','tuer','arme','porno','sexe'];
 function getTodayKey(){ return new Date().toISOString().split('T')[0]; }
@@ -83,6 +81,7 @@ function toBold(text){
   }).normalize("NFC");
 }
 function formatForWhatsApp(text){
+  if(!text) return "";
   return text.split(/(```[\s\S]*?```)/g).map((part,i)=>{
     if(i%2===1) return part;
     return part.replace(/^#{1,6}\s+(.+)$/gm,"**$1**").replace(/^\s*\*\s+/gm,"- ").replace(/\*\*([^*\n]+)\*\*/g,(m,w)=>toBold(w)).replace(/\*([^*\s][^*\n]*?)\*/g,(m,w)=>toBold(w));
@@ -100,32 +99,97 @@ function cleanMessages(input){
   if(out.length===0||out[out.length-1].role!=="user") return null;
   return out;
 }
-function extractUrl(text){ if(!text) return null; const match=text.match(/https?:\/\/[^\s"'<>]+/i); return match?match[0].replace(/[.,)]+$/,""):null; }
 
-// ===== NOUVEAU : APPEL OMNI VIA TON BACKEND AITHER (chat.js) =====
+// ===== OMNI COMPLET : FALLBACKS + MULTIMODAL + POLLINATIONS =====
+const GEMINI_TEXT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+const GEMINI_IMAGE_MODELS = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview", "gemini-2.0-flash-preview-image-generation"];
+
+function detectImageIntent(text){
+  const t = (text||"").toLowerCase();
+  if(t.includes("logo")) return { type:"LOGO", isImage:true };
+  if(t.includes("poster") || t.includes("affiche")) return { type:"POSTER", isImage:true };
+  if(t.includes("image") || t.includes("photo") || t.includes("foto") || t.includes("dessin") || t.includes("genere") || t.includes("génère") || t.includes("fè m") || t.includes("fais moi") || t.includes("crée") || t.includes("cree")) return { type:"IMAGE", isImage:true };
+  return { isImage:false };
+}
+
+function buildPollinationsUrl(prompt, type){
+  let enhanced = prompt;
+  if(type==="LOGO") enhanced = `Minimalist vector logo, clean flat design, no person, no face, no body, professional logo of: ${prompt}, white background`;
+  else if(type==="POSTER") enhanced = `Professional poster design, vibrant, high quality poster of: ${prompt}`;
+  else enhanced = `High quality photo, detailed, realistic photo of: ${prompt}`;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${Math.floor(Math.random()*100000)}&model=flux&nologo=true`;
+}
+
+async function fetchMediaForGemini(mediaUrl){
+  if(!mediaUrl) return null;
+  try{
+    const r = await fetch(mediaUrl);
+    if(!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    let mime = r.headers.get("content-type") || "image/jpeg";
+    return { inlineData: { mimeType: mime, data: buf.toString("base64") } };
+  }catch{ return null; }
+}
+
+async function callGeminiWithFallback(contents, isImageGen = false){
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_2 || process.env.GOOGLE_API_KEY;
+  if(!apiKey) throw new Error("GEMINI_API_KEY manquant dans Vercel");
+  const models = isImageGen ? GEMINI_IMAGE_MODELS : GEMINI_TEXT_MODELS;
+  let lastError = null;
+  for(const model of models){
+    try{
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+        method:"POST",
+        headers:{ "Content-Type":"application/json" },
+        body: JSON.stringify({
+          system_instruction:{ parts:[{ text: SYSTEM_PROMPT }] },
+          contents,
+          generationConfig:{ temperature:0.7, maxOutputTokens: 2000 }
+        })
+      });
+      const data = await res.json().catch(()=>null);
+      if(!res.ok){ lastError = data?.error?.message || "Gemini "+res.status; continue; }
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts.filter(p=>p.text).map(p=>p.text).join("");
+      const imgPart = parts.find(p=>p.inlineData);
+      if(text || imgPart){
+        return {
+          reply: text || "✅ Image générée",
+          imageData: imgPart ? `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}` : null,
+          model
+        };
+      }
+    }catch(e){ lastError = e.message; continue; }
+  }
+  throw new Error(lastError || "Gemini indisponible");
+}
+
 async function callOMNI(messagesToSend, extra = {}) {
-  const res = await fetch(OMNI_API_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "NEXORA OMNI V1",
-      systemPrompt: SYSTEM_PROMPT,
-      messages: messagesToSend,
-      // On laisse ton backend décider : Pollinations / Gemini Nano Banana / recherche web
-      source: "whatsapp",
-      whatsapp: true,
-      ...extra
-    })
+  const lastText = messagesToSend[messagesToSend.length-1].content;
+
+  // 1. IMAGE DEMANDÉE -> Nano Banana d'abord, sinon Pollinations
+  const intent = detectImageIntent(lastText);
+  if(intent.isImage && !extra.mediaUrl){
+    try{
+      const contents = [{ role:"user", parts:[{ text: `Génère cette image: ${lastText}. Type: ${intent.type}` }] }];
+      const result = await callGeminiWithFallback(contents, true);
+      if(result.imageData) return { reply: `Voilà ${intent.type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`, imageUrl: result.imageData, model: "NEXORA OMNI V1 + Nano Banana" };
+      if(result.reply) return { reply: result.reply, imageUrl: null, model: "NEXORA OMNI V1 + Nano Banana" };
+    }catch{}
+    return { reply: `Ok, je génère ton ${intent.type.toLowerCase()}... 🎨`, imageUrl: buildPollinationsUrl(lastText, intent.type), model: "NEXORA OMNI V1 + Pollinations" };
+  }
+
+  // 2. TEXTE + MEDIA (audio / pdf / image / vidéo)
+  const mediaPart = await fetchMediaForGemini(extra.mediaUrl);
+  const contents = messagesToSend.map((m, i) => {
+    const isLast = i === messagesToSend.length-1;
+    const parts = [{ text: m.content }];
+    if(isLast && mediaPart) parts.push(mediaPart);
+    return { role: m.role === "assistant" ? "model" : "user", parts };
   });
 
-  const data = await res.json().catch(()=>null);
-  if(!res.ok) throw new Error(data?.error || "OMNI backend error "+res.status);
-
-  // Ton chat.js peut renvoyer : reply / text / content / message / imageUrl
-  const reply = data?.reply || data?.text || data?.content || data?.message?.content || data?.choices?.[0]?.message?.content;
-  if(!reply && !data?.imageUrl) throw new Error("Réponse vide du backend OMNI");
-
-  return { reply: reply || "✅ Image générée", imageUrl: data?.imageUrl || data?.image || null, model: "NEXORA OMNI V1" };
+  const result = await callGeminiWithFallback(contents, false);
+  return { reply: result.reply, imageUrl: result.imageData || null, model: "NEXORA OMNI V1 ("+result.model+")" };
 }
 
 export default async function handler(req, res) {
@@ -148,17 +212,17 @@ export default async function handler(req, res) {
   if(!secret) return res.status(500).json({success:false, error:"Erreur interne."});
   if(req.headers["x-bot-secret"]!==secret) return res.status(401).json({success:false, error:"Non autorisé."});
 
-  // ===== PHOTO / VOCAL / IMAGE - OMNI LES GÈRE =====
+  // ===== MEDIA : IMAGE / AUDIO / VOCAL / PDF / VIDÉO - OMNI LIT VRAIMENT =====
   const incomingType = req.body?.type || req.body?.messageType;
-  const mediaUrl = req.body?.mediaUrl || req.body?.imageUrl || req.body?.audioUrl || null;
-  if(incomingType==="image" || incomingType==="audio" || incomingType==="voice"){
-    try {
+  const mediaUrl = req.body?.mediaUrl || req.body?.imageUrl || req.body?.audioUrl || req.body?.fileUrl || null;
+  if(incomingType==="image" || incomingType==="audio" || incomingType==="voice" || incomingType==="document" || incomingType==="video"){
+    try{
       const { reply, imageUrl } = await callOMNI(
-        [{ role:"user", content: req.body?.caption || req.body?.text || (incomingType==="image" ? "Analyse cette image" : "Transcris et réponds à ce vocal") }],
+        [{ role:"user", content: req.body?.caption || req.body?.text || (incomingType==="image" ? "Analyse cette image en détail et réponds en court" : incomingType==="document" ? "Lis ce document / PDF et résume-le en court" : "Transcris et réponds à ce vocal / audio") }],
         { mediaUrl, mediaType: incomingType }
       );
       return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, modelUsed:"NEXORA OMNI V1" });
-    } catch(e){
+    }catch(e){
       return res.status(200).json({ success:true, reply: formatForWhatsApp("📸 J'ai reçu ton média, envoie-moi aussi ta question en texte, je te réponds tout de suite. Je suis OMNI V1 🚀"), fallback:true });
     }
   }
