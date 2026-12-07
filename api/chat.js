@@ -23,6 +23,8 @@
 
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
+const POLLINATIONS_IMAGE_URL =
+"https://image.pollinations.ai/prompt/";
 
 const MAX_MESSAGES = 30;
 const MAX_MESSAGE_LENGTH = 20000;
