@@ -1832,12 +1832,63 @@ async function generateNanoBananaImage(
         }
     }
     
+    // --- 0. TRADUCTION AUTO TOUTES LANGUES + STYLE AVEC GEMINI ---
+    // L'utilisateur écrit dans N'IMPORTE QUELLE langue (créole, français, espagnol, arabe, etc.)
+    // On traduit en anglais + on rend stylé avec Gemini, AVANT Pollinations
+    // Parce que Pollinations FLUX ne traduit pas tout seul
+    // Gemini Nano Banana après, lui aussi, recevra le prompt déjà traduit + stylé
+    let englishPrompt = prompt;
+    const styleSuffix = ", highly detailed, cinematic lighting, sharp focus, 8k, beautiful composition, professional photography";
+    
+    try {
+        const geminiKeyForTranslate = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
+        if (geminiKeyForTranslate) {
+            const trRes = await fetch(
+                `${GEMINI_API_URL}gemini-2.0-flash:generateContent`,
+                {
+                    method: "POST",
+                    headers: {
+                        "x-goog-api-key": geminiKeyForTranslate,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        contents: [{
+                            role: "user",
+                            parts: [{
+                                text: `Translate this prompt to English for image generation. The prompt can be in ANY language in the world. Detect the language automatically, keep ALL details. Then add at the end: ', highly detailed, cinematic lighting, sharp focus, 8k, beautiful composition, professional photography'. Return ONLY the final English prompt, nothing else. No explanation. Prompt: ${prompt}`
+                            }]
+                        }]
+                    }),
+                    signal: AbortSignal.timeout(8000)
+                }
+            );
+            const trData = await trRes.json();
+            const translated = trData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+            if (translated && translated.length > 5) {
+                englishPrompt = translated;
+                if (!englishPrompt.toLowerCase().includes("highly detailed")) {
+                    englishPrompt = englishPrompt + styleSuffix;
+                }
+            } else {
+                englishPrompt = prompt + styleSuffix;
+            }
+        } else {
+            englishPrompt = prompt + styleSuffix;
+        }
+    } catch (e) {
+        console.error("[AITHER IMAGE] Gemini translate failed, using original + style", e.message);
+        englishPrompt = prompt + styleSuffix;
+    }
+    
+    console.log("[AITHER IMAGE] Original:", prompt);
+    console.log("[AITHER IMAGE] Translated+Styled (Gemini):", englishPrompt);
+    
     // --- 1. GRATUIT D'ABORD : Pollinations FLUX ---
     // Uniquement si c'est une création, pas une édition d'image
     // Pollinations ne fait pas d'édition d'image envoyée
     if (attachmentParts.length === 0) {
         try {
-            const encoded = encodeURIComponent(prompt);
+            const encoded = encodeURIComponent(englishPrompt);
             const seed = Math.floor(Math.random() * 1000000);
             const pollinationsUrl = `${POLLINATIONS_IMAGE_URL}${encoded}?model=flux&width=1024&height=1024&seed=${seed}&nologo=true`;
             
@@ -1864,7 +1915,7 @@ async function generateNanoBananaImage(
     const contents = [{
         role: "user",
         parts: [
-            { text: prompt },
+            { text: englishPrompt },
             ...attachmentParts
         ]
     }];
