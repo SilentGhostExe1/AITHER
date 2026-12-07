@@ -105,9 +105,9 @@ const GEMINI_TEXT_FALLBACKS = [
  */
 
 const NANO_BANANA_MODELS = [
-    "gemini-3.1-flash-image",
-    "gemini-3-pro-image",
-    "gemini-2.5-flash-image"
+    "gemini-nano-banana-2.1", // LE NOUVEAU - rapide, pas cher, 2.1 = remplace 3.1-flash-image
+    "gemini-3-pro-image",      // LE PRO - qualité max, le vrai nom sans -preview
+    "gemini-3.1-flash-image"   // EN SECOURS - déprécié, mais encore là
 ];
 
 /* 3. ATTACHMENT TYPES */
