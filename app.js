@@ -1,8 +1,7 @@
-
 /* =====================================================
    AITHER — NEXORA ONE / NEXORA OMNI V1
    Application Engine
-   Version 1.9.0
+   Version 1.9.1
 
    Supabase Authentication
    Multi-Model Integration
@@ -14,6 +13,7 @@
    Source Rendering
    Settings & Subscription Integration
    UI Compatibility & Request Protection
+   Home Screen On Launch & Per-Conversation Replies (1.9.1)
 ===================================================== */
 
 "use strict";
@@ -45,6 +45,10 @@ const AITHER = window.AITHER = Object.assign(
         maxAttachmentSize: 10 * 1024 * 1024,
         maxAttachments: 5,
 
+        // Retour automatique à l'accueil si l'app est restée
+        // en arrière-plan plus longtemps que cette durée.
+        homeAfterBackgroundMs: 2 * 60 * 1000,
+
         isLoading: false,
         webSearchEnabled: false,
         attachments: [],
@@ -68,6 +72,11 @@ let conversations = [];
 let activeConversation = null;
 let recognition = null;
 let toastTimeout = null;
+let hiddenAt = null;
+
+// Conversations dont la réponse de l'IA est en cours de génération
+// (identifiant de la conversation -> nom du modèle qui répond).
+const pendingConversations = new Map();
 
 
 /* =====================================================
@@ -585,6 +594,9 @@ function openConversation(id) {
         });
     }
 
+    // L'indicateur « réfléchit » suit la conversation affichée.
+    refreshLoadingState();
+
     renderHistory();
     closeSidebar();
     scrollToBottom();
@@ -923,7 +935,7 @@ function refreshWelcomeForSelectedModel(forceRefresh = false) {
    11. WELCOME SCREEN
 ===================================================== */
 
-function showWelcomeScreen() {
+function showWelcomeScreen(focusInput = true) {
     activeConversation = null;
     AITHER.activeConversationId = null;
 
@@ -955,10 +967,16 @@ function showWelcomeScreen() {
     }
 
     renderAttachments();
-    updateSendButton();
+
+    // Aucune conversation n'est ouverte : plus d'indicateur
+    // et le bouton d'envoi n'est plus bloqué.
+    refreshLoadingState();
+
     renderHistory();
 
-    DOM.promptInput?.focus();
+    if (focusInput) {
+        DOM.promptInput?.focus();
+    }
 
     requestWelcomeContent(getSelectedModelId());
 }
@@ -1300,9 +1318,20 @@ function renderMessage(message, animate = true) {
    18. ADD MESSAGE
 ===================================================== */
 
-function addMessage(role, content, modelId = null, options = {}) {
-    if (!activeConversation) {
-        throw new Error("Aucune conversation active.");
+// Ajoute un message à une conversation précise (même si
+// l'utilisateur a ouvert une autre conversation entre-temps).
+// Le message n'est affiché que si cette conversation est
+// celle qui est actuellement à l'écran.
+
+function addMessageTo(
+    conversation,
+    role,
+    content,
+    modelId = null,
+    options = {}
+) {
+    if (!conversation) {
+        throw new Error("Conversation introuvable.");
     }
 
     const message = {
@@ -1336,18 +1365,36 @@ function addMessage(role, content, modelId = null, options = {}) {
         message.imageDataUrl = options.imageDataUrl;
     }
 
-    activeConversation.messages.push(message);
-    activeConversation.updatedAt = Date.now();
+    conversation.messages.push(message);
+    conversation.updatedAt = Date.now();
 
-    if (activeConversation.messages.length > AITHER.maxMessages) {
-        activeConversation.messages.shift();
+    if (conversation.messages.length > AITHER.maxMessages) {
+        conversation.messages.shift();
     }
 
     saveConversations();
-    updateConversationTitle(activeConversation);
-    renderMessage(message);
+    updateConversationTitle(conversation);
+
+    if (activeConversation && activeConversation.id === conversation.id) {
+        renderMessage(message);
+    }
 
     return message;
+}
+
+
+function addMessage(role, content, modelId = null, options = {}) {
+    if (!activeConversation) {
+        throw new Error("Aucune conversation active.");
+    }
+
+    return addMessageTo(
+        activeConversation,
+        role,
+        content,
+        modelId,
+        options
+    );
 }
 
 
@@ -1367,8 +1414,16 @@ function scrollToBottom() {
 }
 
 
-function setLoading(value) {
-    AITHER.isLoading = Boolean(value);
+// L'indicateur « réfléchit » et le bouton d'envoi dépendent de la
+// conversation affichée : une réponse en cours dans une autre
+// conversation ne bloque pas celle-ci.
+
+function refreshLoadingState() {
+    const pendingModelName = activeConversation
+        ? pendingConversations.get(activeConversation.id)
+        : null;
+
+    AITHER.isLoading = Boolean(pendingModelName);
 
     safeClassToggle(
         DOM.typingIndicator,
@@ -1377,7 +1432,7 @@ function setLoading(value) {
     );
 
     if (DOM.typingModelName && AITHER.isLoading) {
-        DOM.typingModelName.textContent = getCurrentModelName();
+        DOM.typingModelName.textContent = pendingModelName;
     }
 
     updateSendButton();
@@ -1833,6 +1888,28 @@ async function requestAIImage(
    25. SEND MESSAGE
 ===================================================== */
 
+// Retire les fichiers du champ de saisie une fois qu'ils sont
+// envoyés, sans effacer une nouvelle sélection faite entre-temps.
+
+function consumeSentAttachments(sentFiles) {
+    const sameFiles =
+        AITHER.attachments.length === sentFiles.length &&
+        AITHER.attachments.every((file, index) =>
+            file === sentFiles[index]
+        );
+
+    if (!sameFiles) return;
+
+    AITHER.attachments = [];
+
+    if (DOM.fileInput) {
+        DOM.fileInput.value = "";
+    }
+
+    renderAttachments();
+}
+
+
 async function sendMessage() {
     if (AITHER.isLoading) return;
 
@@ -1896,12 +1973,16 @@ async function sendMessage() {
         createConversation();
     }
 
+    // La conversation qui pose la question : c'est elle qui doit
+    // recevoir la réponse, même si l'utilisateur en ouvre une autre
+    // pendant que l'IA répond.
     const conversation = activeConversation;
 
     safeClassToggle(DOM.welcomeScreen, "hidden", true);
     safeClassToggle(DOM.chatScreen, "hidden", false);
 
-    setLoading(true);
+    pendingConversations.set(conversation.id, selectedModelName);
+    refreshLoadingState();
 
     try {
         let uploadedAttachments = [];
@@ -1922,7 +2003,8 @@ async function sendMessage() {
                     : "Veuillez analyser les fichiers joints."
             );
 
-        addMessage(
+        addMessageTo(
+            conversation,
             "user",
             userContent,
             null,
@@ -1931,8 +2013,14 @@ async function sendMessage() {
             }
         );
 
-        DOM.promptInput.value = "";
-        DOM.promptInput.style.height = "auto";
+        // Le message et ses fichiers sont partis : on vide le champ
+        // de saisie (seulement si on est toujours dans cette conversation).
+        if (activeConversation?.id === conversation.id) {
+            DOM.promptInput.value = "";
+            DOM.promptInput.style.height = "auto";
+        }
+
+        consumeSentAttachments(selectedFiles);
 
         /*
            BRANCHE IMAGE :
@@ -1951,7 +2039,11 @@ async function sendMessage() {
                 uploadedAttachments
             );
 
-            addMessage(
+            // La conversation a pu être supprimée pendant l'attente.
+            if (!getConversationById(conversation.id)) return;
+
+            addMessageTo(
+                conversation,
                 "assistant",
                 imageResult.text ||
                     "Image générée par NEXORA OMNI V1.",
@@ -1973,11 +2065,15 @@ async function sendMessage() {
                 uploadedAttachments
             );
 
+            // La conversation a pu être supprimée pendant l'attente.
+            if (!getConversationById(conversation.id)) return;
+
             const sources = normalizeGroundingSources(
                 result.groundingMetadata
             );
 
-            addMessage(
+            addMessageTo(
+                conversation,
                 "assistant",
                 result.reply,
                 selectedModelId,
@@ -1989,13 +2085,15 @@ async function sendMessage() {
             }
         }
 
-        AITHER.attachments = [];
-
-        if (DOM.fileInput) {
-            DOM.fileInput.value = "";
+        // La réponse est arrivée pendant que l'utilisateur
+        // était dans une autre conversation : on le prévient.
+        if (activeConversation?.id !== conversation.id) {
+            showToast(
+                "Nouvelle réponse dans « " +
+                (conversation.title || "Nouvelle conversation") +
+                " »."
+            );
         }
-
-        renderAttachments();
 
     } catch (error) {
         console.error(
@@ -2003,17 +2101,27 @@ async function sendMessage() {
             error
         );
 
-        showToast(
-            error.message ||
-            "Impossible de contacter " + selectedModelName + "."
-        );
+        if (activeConversation?.id === conversation.id) {
+            showToast(
+                error.message ||
+                "Impossible de contacter " + selectedModelName + "."
+            );
+        } else {
+            showToast(
+                "La réponse de « " +
+                (conversation.title || "Nouvelle conversation") +
+                " » n'a pas pu être générée."
+            );
+        }
 
     } finally {
-        setLoading(false);
-        updateSendButton();
+        pendingConversations.delete(conversation.id);
+        refreshLoadingState();
 
-        DOM.promptInput.focus();
-        scrollToBottom();
+        if (activeConversation?.id === conversation.id) {
+            DOM.promptInput.focus();
+            scrollToBottom();
+        }
     }
 }
 
@@ -2543,6 +2651,9 @@ function initializeHistorySearch() {
    37. RESTORE LAST CONVERSATION
 ===================================================== */
 
+// Cette fonction n'est plus appelée au démarrage : l'application
+// s'ouvre maintenant toujours sur l'accueil (voir section 41).
+
 function restoreLastConversation() {
     let savedId = null;
 
@@ -2559,6 +2670,42 @@ function restoreLastConversation() {
     } else {
         showWelcomeScreen();
     }
+}
+
+
+/* =====================================================
+   37B. RETURN TO WELCOME SCREEN AFTER BACKGROUND
+===================================================== */
+
+// Chrome garde parfois l'application en mémoire sans la recharger.
+// Si elle est restée en arrière-plan plus longtemps que
+// AITHER.homeAfterBackgroundMs, on revient à l'accueil.
+// On ne le fait pas si une réponse est en cours, ou si
+// l'utilisateur a un message ou des fichiers en préparation.
+
+function initializeBackgroundReturn() {
+    document.addEventListener("visibilitychange", () => {
+
+        if (document.visibilityState === "hidden") {
+            hiddenAt = Date.now();
+            return;
+        }
+
+        const away = hiddenAt ? Date.now() - hiddenAt : 0;
+
+        hiddenAt = null;
+
+        if (
+            away > AITHER.homeAfterBackgroundMs &&
+            appInitializedForUserId &&
+            activeConversation &&
+            !AITHER.isLoading &&
+            AITHER.attachments.length === 0 &&
+            !DOM.promptInput?.value.trim()
+        ) {
+            showWelcomeScreen(false);
+        }
+    });
 }
 
 
@@ -2612,6 +2759,7 @@ function initializeInterfaceListeners() {
     initializeWebSearch();
     initializeVoiceInput();
     initializeKeyboardShortcuts();
+    initializeBackgroundReturn();
 
     interfaceListenersInitialized = true;
 }
@@ -2694,7 +2842,9 @@ async function startAppForSession(session) {
         initializeInterfaceListeners();
         syncModelCapabilities();
 
-        restoreLastConversation();
+        // L'application s'ouvre toujours sur l'accueil,
+        // jamais sur la dernière conversation.
+        showWelcomeScreen(false);
 
         appInitializedForUserId = user.id;
 
@@ -2764,7 +2914,9 @@ async function initializeAITHER() {
             AITHER.webSearchEnabled = false;
 
             renderAttachments();
-            setLoading(false);
+
+            pendingConversations.clear();
+            refreshLoadingState();
 
             return;
         }
