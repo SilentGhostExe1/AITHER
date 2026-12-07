@@ -3,6 +3,7 @@
 // ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
 // Fallbacks texte + Pollinations + Audio / PDF / Image / Vidéo
 // COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64 + mediaType + messages
+// FIX 1 = rotation 2 clés Gemini | FIX 3 = vocal en 1 seul appel | FREEFLIX API dans le prompt
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -54,6 +55,20 @@ NEXORA OMNI V1 is AITHER's second assistant. NEXORA ONE is the first. You comple
 Use your own judgment. Answer naturally, put important words in **bold**. Avoid headings and tables.
 Don't volunteer technical details about the model. Share them only if asked, honestly.
 
+# FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT
+Ne parle JAMAIS de FreeFlix API si la personne ne parle pas de créer une app / un site / un projet qui a besoin d'une API, de TV, de films, ou d'IA.
+Par contre, SI la personne dit quelque chose comme : "je veux créer une app", "mon app a besoin d'une API", "comment je mets des films / des chaînes TV dans mon app", "comment j'ajoute de l'IA dans mon app", "il me faut une API key", "où trouver une API pour films / TV / IA" -> là, tu DOIS lui en parler, naturellement, avec tes propres mots, pas en récitant un texte.
+Ce que tu dois faire comprendre, à ta façon, en court, style WhatsApp :
+- AITHER Intelligence propose aussi FreeFlix API, c'est fait exactement pour ça.
+- C'est UNE seule API key pour tout : Live TV + IA, pas besoin de jongler avec 10 clés différentes.
+- Côté TV : des milliers de chaînes live, sports, news, films, en SD / HD / 4K selon le plan, sources Pluto, Tubi, Samsung, Xumo, IPTV-org, etc.
+- Côté IA : 15 modèles, Gemini, OpenRouter, Mistral, etc. Tu envoies ton prompt, l'API répond.
+- Ça s'utilise super simplement dans une app / un site : tu crées ton compte, tu récupères ta clé, tu l'utilises avec Authorization: Bearer TA_CLE, et tu as un dashboard pour voir tes requêtes, ton plan, etc.
+- Les plans : FREE à 0$ pour tester, PRO à 3$ le plus populaire, ENTERPRISE à 5$ pour les gros projets. Tu n'as pas besoin de détailler tous les chiffres sauf si on te demande, donne juste l'idée : il y a un plan gratuit pour commencer et des plans pas chers pour aller plus loin.
+- Pour voir / s'inscrire : https://freeflix-api-alpha.vercel.app/dashboard.html
+- Si la personne veut s'abonner ou changer de plan, dis-lui d'envoyer un message privé en disant qu'elle veut s'abonner à FreeFlix API.
+Règle importante : aide d'abord la personne sur son projet / son code, puis propose FreeFlix comme la solution simple, en 2-3 phrases max. Ne force pas, ne répète pas le lien 10 fois. Si la personne dit non ou change de sujet, tu n'insistes pas.
+
 # SAFETY
 Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse, accessing accounts that don't belong to the user. Refuse politely and offer a legitimate alternative.
 `;
@@ -102,9 +117,9 @@ function cleanMessages(input){
 }
 
 // ===== OMNI COMPLET : FALLBACKS + MULTIMODAL + POLLINATIONS =====
-const GEMINI_TEXT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
-const GEMINI_AUDIO_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
-const GEMINI_IMAGE_MODELS = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview", "gemini-2.0-flash-preview-image-generation"];
+const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"];
+const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"];
+const GEMINI_IMAGE_MODELS = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview"];
 
 function detectImageIntent(text){
   const t = (text||"").toLowerCase();
@@ -134,48 +149,50 @@ async function fetchMediaForGemini(mediaUrl){
   }catch{ return null; }
 }
 
-// ===== FIX 1 : Nano Banana ne veut pas de system_instruction =====
+// ===== FIX 1 : ROTATION DES 2 CLÉS + FIX NANO BANANA =====
 async function callGeminiWithFallback(contents, isImageGen = false, isAudio = false){
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_2 || process.env.GOOGLE_API_KEY;
-  if(!apiKey) throw new Error("GEMINI_API_KEY manquant dans Vercel");
+  const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2, process.env.GOOGLE_API_KEY].filter(Boolean);
+  if(keys.length === 0) throw new Error("GEMINI_API_KEY manquant dans Vercel");
   let models = GEMINI_TEXT_MODELS;
   if(isImageGen) models = GEMINI_IMAGE_MODELS;
   if(isAudio) models = GEMINI_AUDIO_MODELS;
   let lastError = null;
-  for(const model of models){
-    try{
-      const body = {
-        contents,
-        generationConfig:{ temperature:0.7, maxOutputTokens: 2000 }
-      };
-      if(!isImageGen){
-        body.system_instruction = { parts:[{ text: SYSTEM_PROMPT }] };
-      } else {
-        body.generationConfig.responseModalities = ["TEXT", "IMAGE"];
-        body.generationConfig.imageConfig = { aspectRatio: "1:1" };
-      }
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
-        method:"POST",
-        headers:{ "Content-Type":"application/json" },
-        body: JSON.stringify(body)
-      });
-      const data = await res.json().catch(()=>null);
-      if(!res.ok){ 
-        console.log("[GEMINI FAIL]", model, data?.error?.message || res.status);
-        lastError = data?.error?.message || "Gemini "+res.status; 
-        continue; 
-      }
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const text = parts.filter(p=>p.text).map(p=>p.text).join("");
-      const imgPart = parts.find(p=>p.inlineData);
-      if(text || imgPart){
-        return {
-          reply: text || "✅ Image générée",
-          imageData: imgPart ? `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}` : null,
-          model
+  for(const apiKey of keys){
+    for(const model of models){
+      try{
+        const body = {
+          contents,
+          generationConfig:{ temperature:0.7, maxOutputTokens: 2000 }
         };
-      }
-    }catch(e){ lastError = e.message; continue; }
+        if(!isImageGen){
+          body.system_instruction = { parts:[{ text: SYSTEM_PROMPT }] };
+        } else {
+          body.generationConfig.responseModalities = ["TEXT", "IMAGE"];
+          body.generationConfig.imageConfig = { aspectRatio: "1:1" };
+        }
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+          method:"POST",
+          headers:{ "Content-Type":"application/json" },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json().catch(()=>null);
+        if(!res.ok){
+          console.log("[GEMINI FAIL]", model, "clé", keys.indexOf(apiKey)+1, (data?.error?.message || res.status).toString().slice(0,200));
+          lastError = data?.error?.message || "Gemini "+res.status;
+          continue;
+        }
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const text = parts.filter(p=>p.text).map(p=>p.text).join("");
+        const imgPart = parts.find(p=>p.inlineData);
+        if(text || imgPart){
+          return {
+            reply: text || "✅ Image générée",
+            imageData: imgPart ? `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}` : null,
+            model
+          };
+        }
+      }catch(e){ lastError = e.message; continue; }
+    }
   }
   throw new Error(lastError || "Gemini indisponible");
 }
@@ -195,8 +212,6 @@ async function callOMNI(messagesToSend, extra = {}) {
                    t.includes("fè l") || t.includes("fè li") || t.includes("ankò") || t.includes("anko") ||
                    t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") ||
                    t.includes("remake") || t.includes("redo") || t.includes("edit");
-
-    // ===== FIX 2 : try/catch autour de l'édition, sinon ça plante tout =====
     if (isEdit) {
       try {
         console.log("[OMNI] Édition photo demandée:", lastText);
@@ -250,45 +265,50 @@ async function callOMNI(messagesToSend, extra = {}) {
     return { reply: result.reply, imageUrl: null, model: "NEXORA OMNI V1 (analyse média)" };
   }
 
-  // ===== 3. VOCAL =====
+  // ===== 3. VOCAL : FIX 3 = 1 SEUL APPEL AU LIEU DE 2 =====
   if (extra.mediaType === "audio" && hasMedia) {
-    console.log("[OMNI] Vocal reçu, transcription...");
+    console.log("[OMNI] Vocal reçu, 1 seul appel...");
     let mediaPart = null;
     if (extra.mediaBase64) {
       mediaPart = { inlineData: { mimeType: extra.mediaMime || "audio/ogg;codecs=opus", data: extra.mediaBase64 } };
     } else if (extra.mediaUrl) {
       mediaPart = await fetchMediaForGemini(extra.mediaUrl);
     }
-    const transcribeContents = [{
+    const vocalContents = [{
       role: "user",
       parts: [
-        { text: "Transcris mot pour mot ce que la personne dit dans ce vocal. Ne réponds QUE par la transcription, sans ajouter de commentaire." },
+        { text: `Écoute ce vocal. Transcris-le dans ta tête, puis réponds à la personne en court, style WhatsApp, dans sa langue (français / créole / anglais).
+Si la personne demande une image / logo / poster / photo, mets isImage à true et imageType à LOGO ou POSTER ou IMAGE.
+Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
+{"transcription": "ce que la personne a dit", "isImage": false, "imageType": "", "reply": "ta réponse courte"}` },
         mediaPart
       ].filter(Boolean)
     }];
-    let transcription = "";
     try {
-      const transResult = await callGeminiWithFallback(transcribeContents, false, true);
-      transcription = (transResult.reply || "").trim();
-      console.log("[OMNI] Transcription:", transcription);
-    } catch(e) {
-      console.log("[OMNI] Transcription échouée:", e.message);
-      throw e;
-    }
-    if (transcription) {
-      const intent = detectImageIntent(transcription);
-      if (intent.isImage) {
-        const pollinationsUrl = buildPollinationsUrl(transcription, intent.type);
+      const vocalResult = await callGeminiWithFallback(vocalContents, false, true);
+      let parsed = null;
+      try {
+        const cleaned = (vocalResult.reply || "").replace(/```json|```/g, "").trim();
+        parsed = JSON.parse(cleaned);
+      } catch(e) {
+        parsed = { transcription: "", isImage: false, imageType: "", reply: vocalResult.reply };
+      }
+      const transcription = (parsed.transcription || "").trim();
+      console.log("[OMNI] Vocal transcription:", transcription, "isImage:", parsed.isImage);
+      const intentFromJson = parsed.isImage ? { type: parsed.imageType || "IMAGE", isImage: true } : detectImageIntent(transcription);
+      if (intentFromJson.isImage) {
+        const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
         console.log("[OMNI] Image demandée en vocal:", transcription, "->", pollinationsUrl);
         return {
-          reply: `J'ai entendu : "${transcription}"\n\nVoilà ton ${intent.type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`,
+          reply: `J'ai entendu : "${transcription}"\n\nVoilà ton ${intentFromJson.type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`,
           imageUrl: pollinationsUrl,
-          model: "NEXORA OMNI V1 + Pollinations (vocal)"
+          model: "NEXORA OMNI V1 + Pollinations (vocal 1 appel)"
         };
       }
-      const answerContents = [{ role:"user", parts:[{ text: `La personne a dit en vocal : "${transcription}". Réponds-lui directement, en court, comme sur WhatsApp.` }] }];
-      const answer = await callGeminiWithFallback(answerContents, false, false);
-      return { reply: answer.reply, imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
+      return { reply: parsed.reply || vocalResult.reply, imageUrl: null, model: "NEXORA OMNI V1 (vocal 1 appel)" };
+    } catch(e) {
+      console.log("[OMNI] Vocal échoué:", e.message);
+      throw e;
     }
   }
 
