@@ -1,8 +1,14 @@
+
 /* =====================================================
-   AITHER — NEXORA ONE
+   AITHER — NEXORA ONE / NEXORA OMNI
    Application Engine
-   Version 1.3.1
-   Supabase Authentication Integration
+   Version 1.5.0
+
+   Supabase Authentication
+   Multi-Model Integration
+   Supabase Storage Attachments
+   Gemini Web Search Integration
+   Source Rendering
    Settings & Subscription Integration
 ===================================================== */
 
@@ -18,6 +24,7 @@ const AITHER = window.AITHER = Object.assign(
     {
         name: "AITHER",
         model: "NEXORA ONE",
+        selectedModel: "nexora-one",
 
         api: {
             chat: "/api/chat"
@@ -26,14 +33,13 @@ const AITHER = window.AITHER = Object.assign(
         storage: {
             conversations: "aither_conversations_v1",
             activeConversation: "aither_active_conversation_v1",
-            profile: "aither_profile_v1"
+            profile: "aither_profile_v1",
+            bucket: "aither-attachments"
         },
 
         maxMessages: 100,
-
-        // Retour automatique à l'accueil si l'app est restée
-        // en arrière-plan plus longtemps que cette durée.
-        homeAfterBackgroundMs: 10 * 60 * 1000,
+        maxAttachmentSize: 10 * 1024 * 1024,
+        maxAttachments: 5,
 
         isLoading: false,
         webSearchEnabled: false,
@@ -122,7 +128,6 @@ let conversations = [];
 let activeConversation = null;
 let recognition = null;
 let toastTimeout = null;
-let hiddenAt = null;
 
 
 /* =====================================================
@@ -130,22 +135,12 @@ let hiddenAt = null;
 ===================================================== */
 
 function generateId() {
-    if (window.crypto && typeof crypto.randomUUID === "function") {
+    if (window.crypto && crypto.randomUUID) {
         return crypto.randomUUID();
     }
 
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(
-        /[xy]/g,
-        function (character) {
-            const random = Math.random() * 16 | 0;
-
-            const value = character === "x"
-                ? random
-                : (random & 0x3 | 0x8);
-
-            return value.toString(16);
-        }
-    );
+    return "chat_" + Date.now() + "_" +
+        Math.random().toString(36).slice(2);
 }
 
 
@@ -203,8 +198,104 @@ function getProfile() {
 }
 
 
+function sanitizeFileName(name) {
+    const cleaned = String(name || "attachment")
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-zA-Z0-9._-]/g, "_")
+        .replace(/_+/g, "_")
+        .slice(0, 120);
+
+    return cleaned || "attachment";
+}
+
+
+function isValidHttpUrl(value) {
+    try {
+        const url = new URL(value);
+
+        return (
+            url.protocol === "https:" ||
+            url.protocol === "http:"
+        );
+
+    } catch {
+        return false;
+    }
+}
+
+
 /* =====================================================
-   5. PROFILE
+   5. MODEL UTILITIES
+===================================================== */
+
+function getSelectedModelId() {
+    const selected = AITHER.selectedModel;
+
+    if (
+        selected === "nexora-one" ||
+        selected === "nexora-omni"
+    ) {
+        return selected;
+    }
+
+    return "nexora-one";
+}
+
+
+function getModelName(modelId) {
+    if (modelId === "nexora-omni") {
+        return "NEXORA OMNI";
+    }
+
+    return "NEXORA ONE";
+}
+
+
+function getCurrentModelName() {
+    return getModelName(getSelectedModelId());
+}
+
+
+function isOmniSelected() {
+    return getSelectedModelId() === "nexora-omni";
+}
+
+
+function syncModelCapabilities() {
+    const omni = isOmniSelected();
+
+    if (!omni && AITHER.webSearchEnabled) {
+        AITHER.webSearchEnabled = false;
+    }
+
+    if (DOM.webSearchButton) {
+        DOM.webSearchButton.disabled = !omni;
+
+        DOM.webSearchButton.classList.toggle(
+            "active",
+            omni && AITHER.webSearchEnabled
+        );
+
+        DOM.webSearchButton.title = omni
+            ? "Activer ou désactiver la recherche Web"
+            : "La recherche Web est disponible avec NEXORA OMNI";
+    }
+
+    if (DOM.attachmentButton) {
+        DOM.attachmentButton.disabled = !omni;
+
+        DOM.attachmentButton.title = omni
+            ? "Ajouter des fichiers"
+            : "Les pièces jointes sont disponibles avec NEXORA OMNI";
+    }
+
+    updateSendButton();
+}
+
+
+/* =====================================================
+   6. PROFILE
 ===================================================== */
 
 function initializeProfile() {
@@ -234,7 +325,7 @@ function initializeProfile() {
             profile.email || "Compte AITHER";
     }
 
-    document.title = "AITHER — NEXORA ONE";
+    document.title = "AITHER — " + getCurrentModelName();
 
     if (DOM.welcomeUser) {
         DOM.welcomeUser.textContent = "";
@@ -243,24 +334,61 @@ function initializeProfile() {
 
 
 /* =====================================================
-   6. USER-SPECIFIC LOCAL STORAGE
+   7. USER-SPECIFIC LOCAL STORAGE
 ===================================================== */
 
 function configureUserStorage(userId) {
+    const oldConversationsKey = "aither_conversations_v1";
+    const oldActiveKey = "aither_active_conversation_v1";
 
-    // Chaque compte possède son propre historique sur cet appareil.
-    // L'ancien historique commun (sans compte) n'est plus recopié.
-
-    AITHER.storage.conversations =
+    const userConversationsKey =
         "aither_conversations_v1_" + userId;
 
-    AITHER.storage.activeConversation =
+    const userActiveKey =
         "aither_active_conversation_v1_" + userId;
+
+    try {
+        const existingHistory =
+            localStorage.getItem(userConversationsKey);
+
+        if (existingHistory === null) {
+            const oldHistory =
+                localStorage.getItem(oldConversationsKey);
+
+            if (oldHistory !== null) {
+                localStorage.setItem(
+                    userConversationsKey,
+                    oldHistory
+                );
+            }
+        }
+
+        const existingActive =
+            localStorage.getItem(userActiveKey);
+
+        if (existingActive === null) {
+            const oldActive =
+                localStorage.getItem(oldActiveKey);
+
+            if (oldActive !== null) {
+                localStorage.setItem(
+                    userActiveKey,
+                    oldActive
+                );
+            }
+        }
+
+    } catch (error) {
+        console.error("History migration error:", error);
+    }
+
+    AITHER.storage.conversations = userConversationsKey;
+    AITHER.storage.activeConversation = userActiveKey;
 }
 
 
 /* =====================================================
-   7. LOCAL HISTORY
+   8. LOCAL HISTORY
 ===================================================== */
 
 function loadConversations() {
@@ -306,7 +434,7 @@ function getConversationById(id) {
 
 
 /* =====================================================
-   8. CREATE CONVERSATION
+   9. CREATE CONVERSATION
 ===================================================== */
 
 function createConversation() {
@@ -342,7 +470,7 @@ function startNewChat() {
 
 
 /* =====================================================
-   9. LOAD CONVERSATION
+   10. LOAD CONVERSATION
 ===================================================== */
 
 function openConversation(id) {
@@ -374,7 +502,7 @@ function openConversation(id) {
 
 
 /* =====================================================
-   10. DELETE CONVERSATION
+   11. DELETE CONVERSATION
 ===================================================== */
 
 function deleteConversation(id) {
@@ -398,7 +526,7 @@ function deleteConversation(id) {
 
 
 /* =====================================================
-   11. RENDER HISTORY
+   12. RENDER HISTORY
 ===================================================== */
 
 function renderHistory() {
@@ -454,10 +582,10 @@ function renderHistory() {
 
 
 /* =====================================================
-   12. WELCOME SCREEN
+   13. WELCOME SCREEN
 ===================================================== */
 
-function showWelcomeScreen(focusInput = true) {
+function showWelcomeScreen() {
     activeConversation = null;
 
     AITHER.activeConversationId = null;
@@ -482,14 +610,12 @@ function showWelcomeScreen(focusInput = true) {
 
     renderHistory();
 
-    if (focusInput) {
-        DOM.promptInput.focus();
-    }
+    DOM.promptInput.focus();
 }
 
 
 /* =====================================================
-   13. MESSAGE TITLE
+   14. MESSAGE TITLE
 ===================================================== */
 
 function updateConversationTitle(conversation) {
@@ -506,7 +632,7 @@ function updateConversationTitle(conversation) {
     conversation.title = firstUserMessage.content
         .replace(/\s+/g, " ")
         .trim()
-        .slice(0, 48);
+        .slice(0, 48) || "Fichiers joints";
 
     conversation.updatedAt = Date.now();
 
@@ -516,7 +642,7 @@ function updateConversationTitle(conversation) {
 
 
 /* =====================================================
-   14. MARKDOWN RENDERING
+   15. MARKDOWN RENDERING
 ===================================================== */
 
 function renderMarkdown(text) {
@@ -576,7 +702,106 @@ function renderMarkdown(text) {
 
 
 /* =====================================================
-   15. RENDER MESSAGE
+   16. RENDER ATTACHMENT LABELS IN MESSAGES
+===================================================== */
+
+function renderMessageAttachments(wrapper, attachments) {
+    if (!Array.isArray(attachments) || attachments.length === 0) {
+        return;
+    }
+
+    const container = document.createElement("div");
+    container.className = "message-attachments";
+
+    attachments.forEach(file => {
+        const item = document.createElement("div");
+        item.className = "message-attachment";
+
+        const name = document.createElement("span");
+        name.textContent = file.name || "Fichier joint";
+
+        item.appendChild(name);
+        container.appendChild(item);
+    });
+
+    wrapper.appendChild(container);
+}
+
+
+/* =====================================================
+   17. RENDER WEB SOURCES
+===================================================== */
+
+function normalizeGroundingSources(metadata) {
+    if (!metadata || typeof metadata !== "object") {
+        return [];
+    }
+
+    const chunks = Array.isArray(metadata.groundingChunks)
+        ? metadata.groundingChunks
+        : [];
+
+    const sources = [];
+
+    chunks.forEach(chunk => {
+        const web = chunk?.web;
+
+        if (!web || !isValidHttpUrl(web.uri)) {
+            return;
+        }
+
+        const exists = sources.some(
+            source => source.url === web.uri
+        );
+
+        if (exists) return;
+
+        sources.push({
+            title: String(web.title || "Source Web"),
+            url: web.uri
+        });
+    });
+
+    return sources;
+}
+
+
+function renderMessageSources(wrapper, sources) {
+    if (!Array.isArray(sources) || sources.length === 0) {
+        return;
+    }
+
+    const section = document.createElement("div");
+    section.className = "message-sources";
+
+    const heading = document.createElement("div");
+    heading.className = "message-sources-title";
+    heading.textContent = "Sources";
+
+    section.appendChild(heading);
+
+    sources.forEach(source => {
+        if (!isValidHttpUrl(source.url)) return;
+
+        const link = document.createElement("a");
+
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = source.title || "Ouvrir la source";
+        link.className = "message-source-link";
+
+        section.appendChild(link);
+    });
+
+    if (section.children.length > 1) {
+        wrapper.appendChild(section);
+    }
+}
+
+
+/* =====================================================
+   18. RENDER MESSAGE
 ===================================================== */
 
 function renderMessage(message, animate = true) {
@@ -595,19 +820,46 @@ function renderMessage(message, animate = true) {
     const header = document.createElement("div");
     header.className = "message-header";
 
+    const modelName = isUser
+        ? "Vous"
+        : (
+            message.modelName ||
+            getModelName(message.modelId || "nexora-one")
+        );
+
+    const avatar = isUser
+        ? "U"
+        : (
+            message.modelId === "nexora-omni"
+                ? "O"
+                : "N"
+        );
+
     header.innerHTML = `
-        <div class="message-avatar">${isUser ? "U" : "N"}</div>
-        <span>${isUser ? "Vous" : "NEXORA ONE"}</span>
+        <div class="message-avatar">${avatar}</div>
+        <span>${escapeHTML(modelName)}</span>
     `;
 
     const content = document.createElement("div");
     content.className = "message-content";
-    content.innerHTML = renderMarkdown(message.content);
+    content.innerHTML = renderMarkdown(message.content || "");
 
     wrapper.appendChild(header);
     wrapper.appendChild(content);
 
+    if (isUser) {
+        renderMessageAttachments(
+            wrapper,
+            message.attachments
+        );
+    }
+
     if (!isUser) {
+        renderMessageSources(
+            wrapper,
+            message.sources
+        );
+
         const actions = document.createElement("div");
         actions.className = "message-actions";
 
@@ -632,7 +884,7 @@ function renderMessage(message, animate = true) {
                     return;
                 }
 
-                navigator.clipboard.writeText(message.content)
+                navigator.clipboard.writeText(message.content || "")
                     .then(() => showToast("Réponse copiée."))
                     .catch(() => showToast("Copie indisponible."));
             }
@@ -652,10 +904,15 @@ function renderMessage(message, animate = true) {
 
 
 /* =====================================================
-   16. ADD MESSAGE
+   19. ADD MESSAGE
 ===================================================== */
 
-function addMessage(role, content) {
+function addMessage(
+    role,
+    content,
+    modelId = null,
+    options = {}
+) {
     if (!activeConversation) {
         throw new Error("Aucune conversation active.");
     }
@@ -666,6 +923,22 @@ function addMessage(role, content) {
         content,
         createdAt: Date.now()
     };
+
+    if (role === "assistant" && modelId) {
+        message.modelId = modelId;
+        message.modelName = getModelName(modelId);
+    }
+
+    if (Array.isArray(options.attachments)) {
+        message.attachments = options.attachments.map(file => ({
+            name: file.name,
+            mimeType: file.mimeType
+        }));
+    }
+
+    if (Array.isArray(options.sources)) {
+        message.sources = options.sources;
+    }
 
     activeConversation.messages.push(message);
     activeConversation.updatedAt = Date.now();
@@ -683,7 +956,7 @@ function addMessage(role, content) {
 
 
 /* =====================================================
-   17. SCROLL
+   20. SCROLL
 ===================================================== */
 
 function scrollToBottom() {
@@ -697,7 +970,7 @@ function scrollToBottom() {
 
 
 /* =====================================================
-   18. TYPING INDICATOR
+   21. TYPING INDICATOR
 ===================================================== */
 
 function setLoading(value) {
@@ -705,8 +978,7 @@ function setLoading(value) {
 
     DOM.typingIndicator.classList.toggle("hidden", !value);
 
-    DOM.sendButton.disabled =
-        value || !DOM.promptInput.value.trim();
+    updateSendButton();
 
     if (value) {
         scrollToBottom();
@@ -715,41 +987,223 @@ function setLoading(value) {
 
 
 function updateSendButton() {
+    if (!DOM.sendButton || !DOM.promptInput) return;
+
     const hasText = DOM.promptInput.value.trim().length > 0;
+    const hasAttachments = AITHER.attachments.length > 0;
+
+    const canSendAttachments =
+        isOmniSelected() && hasAttachments;
+
+    const canSend =
+        hasText || canSendAttachments;
 
     DOM.sendButton.disabled =
-        !hasText || AITHER.isLoading;
+        !canSend || AITHER.isLoading;
 }
 
 
 /* =====================================================
-   19. MODEL SELECTION
+   22. MODEL SELECTION
 ===================================================== */
-
-function getSelectedModelId() {
-    return AITHER.selectedModel || "nexora-one";
-}
-
 
 window.addEventListener("aither:model-change", event => {
     const modelId = event.detail?.modelId;
 
-    if (modelId) {
-        AITHER.selectedModel = modelId;
+    if (
+        modelId !== "nexora-one" &&
+        modelId !== "nexora-omni"
+    ) {
+        return;
+    }
 
-        console.log(
-            "Modèle AITHER sélectionné :",
-            modelId
+    AITHER.selectedModel = modelId;
+    AITHER.model = getModelName(modelId);
+
+    document.title = "AITHER — " + AITHER.model;
+
+    syncModelCapabilities();
+
+    if (modelId === "nexora-one" && AITHER.attachments.length > 0) {
+        showToast(
+            "Les fichiers sélectionnés nécessitent NEXORA OMNI."
         );
     }
+
+    console.log(
+        "Modèle AITHER sélectionné :",
+        modelId
+    );
 });
 
 
 /* =====================================================
-   20. AUTHENTICATED GROQ BACKEND REQUEST
+   23. SUPABASE STORAGE UPLOAD
 ===================================================== */
 
-async function requestAIResponse(conversation) {
+function validateAttachment(file) {
+    if (!(file instanceof File)) {
+        throw new Error("Fichier invalide.");
+    }
+
+    if (file.size <= 0) {
+        throw new Error(file.name + " est vide.");
+    }
+
+    if (file.size > AITHER.maxAttachmentSize) {
+        throw new Error(file.name + " dépasse la limite de 10 Mo.");
+    }
+
+    const mimeType = String(file.type || "").toLowerCase();
+
+    const allowedMimeTypes = [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+
+        "application/pdf",
+        "text/plain",
+        "text/csv",
+        "text/markdown",
+        "application/json",
+
+        "application/msword",
+        "application/vnd.ms-excel",
+        "application/vnd.ms-powerpoint",
+
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/ogg",
+        "audio/webm",
+        "audio/aac",
+        "audio/flac",
+        "audio/mp4",
+
+        "video/mp4",
+        "video/webm",
+        "video/quicktime",
+        "video/mpeg"
+    ];
+
+    if (!allowedMimeTypes.includes(mimeType)) {
+        throw new Error(
+            "Format non pris en charge : " +
+            (mimeType || "type MIME inconnu") +
+            "."
+        );
+    }
+
+    return mimeType;
+}
+
+
+async function uploadAttachments(files, conversationId) {
+    const client = getSupabaseClient();
+
+    if (!client) {
+        throw new Error("Service Supabase indisponible.");
+    }
+
+    if (!AITHER.user?.id) {
+        throw new Error("Utilisateur non authentifié.");
+    }
+
+    if (!isOmniSelected()) {
+        throw new Error(
+            "Les pièces jointes sont réservées à NEXORA OMNI."
+        );
+    }
+
+    if (!Array.isArray(files) || files.length === 0) {
+        return [];
+    }
+
+    if (files.length > AITHER.maxAttachments) {
+        throw new Error("Maximum 5 fichiers par message.");
+    }
+
+    const uploaded = [];
+
+    try {
+        for (const file of files) {
+            const mimeType = validateAttachment(file);
+
+            const safeName = sanitizeFileName(file.name);
+
+            const uniqueName =
+                generateId() + "-" + safeName;
+
+            const path =
+                AITHER.user.id +
+                "/" +
+                conversationId +
+                "/" +
+                uniqueName;
+
+            const { data, error } = await client.storage
+                .from(AITHER.storage.bucket)
+                .upload(path, file, {
+                    cacheControl: "3600",
+                    contentType: mimeType,
+                    upsert: false
+                });
+
+            if (error) {
+                throw new Error(
+                    "Échec du téléversement de " +
+                    file.name +
+                    " : " +
+                    error.message
+                );
+            }
+
+            uploaded.push({
+                name: file.name,
+                mimeType,
+                path: data?.path || path
+            });
+        }
+
+        return uploaded;
+
+    } catch (error) {
+        if (uploaded.length > 0) {
+            const paths = uploaded.map(file => file.path);
+
+            try {
+                await client.storage
+                    .from(AITHER.storage.bucket)
+                    .remove(paths);
+
+            } catch (cleanupError) {
+                console.error(
+                    "[AITHER STORAGE CLEANUP]",
+                    cleanupError
+                );
+            }
+        }
+
+        throw error;
+    }
+}
+
+
+/* =====================================================
+   24. AUTHENTICATED AI BACKEND REQUEST
+===================================================== */
+
+async function requestAIResponse(
+    conversation,
+    modelId,
+    uploadedAttachments = []
+) {
     const client = getSupabaseClient();
 
     if (!client) {
@@ -772,6 +1226,8 @@ async function requestAIResponse(conversation) {
         content: message.content
     }));
 
+    const isOmni = modelId === "nexora-omni";
+
     const response = await fetch(AITHER.api.chat, {
         method: "POST",
 
@@ -784,9 +1240,15 @@ async function requestAIResponse(conversation) {
 
         body: JSON.stringify({
             conversationId: conversation.id,
-            modelId: getSelectedModelId(),
+            modelId,
             messages,
-            webSearch: AITHER.webSearchEnabled
+
+            attachments: isOmni
+                ? uploadedAttachments
+                : [],
+
+            webSearch:
+                isOmni && AITHER.webSearchEnabled
         })
     });
 
@@ -838,30 +1300,47 @@ async function requestAIResponse(conversation) {
         );
     }
 
-    return reply.trim();
+    return {
+        reply: reply.trim(),
+        groundingMetadata: data.groundingMetadata || null
+    };
 }
 
 
 /* =====================================================
-   21. SEND MESSAGE
+   25. SEND MESSAGE
 ===================================================== */
 
 async function sendMessage() {
     if (AITHER.isLoading) return;
 
     const text = DOM.promptInput.value.trim();
+    const selectedModelId = getSelectedModelId();
+    const selectedModelName = getModelName(selectedModelId);
 
-    if (!text) return;
+    const selectedFiles = [...AITHER.attachments];
 
-    if (!AITHER.user) {
-        showToast("Connectez-vous pour utiliser NEXORA ONE.");
+    if (!text && selectedFiles.length === 0) {
         return;
     }
 
-    if (AITHER.attachments.length > 0) {
+    if (!AITHER.user) {
         showToast(
-            "L'envoi des pièces jointes sera activé avec leur backend."
+            "Connectez-vous pour utiliser " +
+            selectedModelName + "."
         );
+        return;
+    }
+
+    if (selectedFiles.length > 0 && selectedModelId !== "nexora-omni") {
+        showToast(
+            "Les pièces jointes sont disponibles uniquement avec NEXORA OMNI."
+        );
+        return;
+    }
+
+    if (selectedFiles.length > AITHER.maxAttachments) {
+        showToast("Maximum 5 fichiers.");
         return;
     }
 
@@ -877,20 +1356,75 @@ async function sendMessage() {
 
     updateSendButton();
 
-    addMessage("user", text);
-
     setLoading(true);
 
     try {
-        const reply = await requestAIResponse(activeConversation);
+        let uploadedAttachments = [];
 
-        addMessage("assistant", reply);
+        if (selectedFiles.length > 0) {
+            showToast("Téléversement des fichiers...");
+
+            uploadedAttachments = await uploadAttachments(
+                selectedFiles,
+                activeConversation.id
+            );
+        }
+
+        const userContent = text ||
+            (
+                uploadedAttachments.length === 1
+                    ? "Veuillez analyser le fichier joint."
+                    : "Veuillez analyser les fichiers joints."
+            );
+
+        addMessage(
+            "user",
+            userContent,
+            null,
+            {
+                attachments: uploadedAttachments
+            }
+        );
+
+        const result = await requestAIResponse(
+            activeConversation,
+            selectedModelId,
+            uploadedAttachments
+        );
+
+        const sources = normalizeGroundingSources(
+            result.groundingMetadata
+        );
+
+        addMessage(
+            "assistant",
+            result.reply,
+            selectedModelId,
+            {
+                sources
+            }
+        );
+
+        AITHER.attachments = [];
+
+        renderAttachments();
+
+        if (sources.length > 0) {
+            console.log(
+                "[AITHER WEB SEARCH SOURCES]",
+                sources
+            );
+        }
 
     } catch (error) {
-        console.error("[AITHER CHAT]", error);
+        console.error(
+            "[AITHER CHAT - " + selectedModelName + "]",
+            error
+        );
 
         showToast(
-            error.message || "Impossible de contacter NEXORA ONE."
+            error.message ||
+            "Impossible de contacter " + selectedModelName + "."
         );
 
     } finally {
@@ -904,14 +1438,17 @@ async function sendMessage() {
 
 
 /* =====================================================
-   22. ATTACHMENTS
+   26. ATTACHMENTS PREVIEW
 ===================================================== */
 
 function renderAttachments() {
+    if (!DOM.attachmentPreview) return;
+
     DOM.attachmentPreview.innerHTML = "";
 
     if (AITHER.attachments.length === 0) {
         DOM.attachmentPreview.classList.add("hidden");
+        updateSendButton();
         return;
     }
 
@@ -939,29 +1476,85 @@ function renderAttachments() {
 
         DOM.attachmentPreview.appendChild(item);
     });
+
+    updateSendButton();
 }
 
 
+/* =====================================================
+   27. INITIALIZE ATTACHMENTS
+===================================================== */
+
 function initializeAttachments() {
+    if (!DOM.attachmentButton || !DOM.fileInput) return;
+
+    DOM.fileInput.multiple = true;
+
+    DOM.fileInput.accept = [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "application/pdf",
+        "text/plain",
+        "text/csv",
+        "application/json",
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        "audio/*",
+        "video/*"
+    ].join(",");
+
     DOM.attachmentButton.addEventListener("click", () => {
+        if (!isOmniSelected()) {
+            showToast(
+                "Les pièces jointes nécessitent NEXORA OMNI."
+            );
+            return;
+        }
+
         DOM.fileInput.click();
     });
 
     DOM.fileInput.addEventListener("change", event => {
         const files = Array.from(event.target.files || []);
 
-        files.forEach(file => {
-            if (file.size > 10 * 1024 * 1024) {
-                showToast(file.name + " dépasse 10 Mo.");
-                return;
-            }
+        if (!isOmniSelected()) {
+            showToast(
+                "Les pièces jointes nécessitent NEXORA OMNI."
+            );
 
-            if (AITHER.attachments.length >= 5) {
+            DOM.fileInput.value = "";
+            return;
+        }
+
+        files.forEach(file => {
+            if (AITHER.attachments.length >= AITHER.maxAttachments) {
                 showToast("Maximum 5 fichiers.");
                 return;
             }
 
-            AITHER.attachments.push(file);
+            try {
+                validateAttachment(file);
+
+                const duplicate = AITHER.attachments.some(
+                    existing =>
+                        existing.name === file.name &&
+                        existing.size === file.size &&
+                        existing.lastModified === file.lastModified
+                );
+
+                if (duplicate) return;
+
+                AITHER.attachments.push(file);
+
+            } catch (error) {
+                showToast(error.message);
+            }
         });
 
         renderAttachments();
@@ -971,11 +1564,20 @@ function initializeAttachments() {
 
 
 /* =====================================================
-   23. WEB SEARCH CONTROL
+   28. WEB SEARCH CONTROL
 ===================================================== */
 
 function initializeWebSearch() {
+    if (!DOM.webSearchButton) return;
+
     DOM.webSearchButton.addEventListener("click", () => {
+        if (!isOmniSelected()) {
+            showToast(
+                "La recherche Web est réservée à NEXORA OMNI."
+            );
+            return;
+        }
+
         AITHER.webSearchEnabled = !AITHER.webSearchEnabled;
 
         DOM.webSearchButton.classList.toggle(
@@ -985,18 +1587,22 @@ function initializeWebSearch() {
 
         showToast(
             AITHER.webSearchEnabled
-                ? "Recherche activée dans l'interface. Le moteur doit encore être connecté."
-                : "Recherche désactivée."
+                ? "Recherche Web activée pour NEXORA OMNI."
+                : "Recherche Web désactivée."
         );
     });
+
+    syncModelCapabilities();
 }
 
 
 /* =====================================================
-   24. VOICE INPUT
+   29. VOICE INPUT
 ===================================================== */
 
 function initializeVoiceInput() {
+    if (!DOM.microphoneButton) return;
+
     const SpeechRecognition =
         window.SpeechRecognition ||
         window.webkitSpeechRecognition;
@@ -1053,7 +1659,7 @@ function initializeVoiceInput() {
 
 
 /* =====================================================
-   25. INPUT RESIZE
+   30. INPUT RESIZE
 ===================================================== */
 
 function autoResizeInput() {
@@ -1085,7 +1691,7 @@ function initializeInput() {
 
 
 /* =====================================================
-   26. SUGGESTIONS
+   31. SUGGESTIONS
 ===================================================== */
 
 function initializeSuggestions() {
@@ -1105,7 +1711,7 @@ function initializeSuggestions() {
 
 
 /* =====================================================
-   27. SIDEBAR
+   32. SIDEBAR
 ===================================================== */
 
 function openSidebar() {
@@ -1128,7 +1734,7 @@ function initializeSidebar() {
 
 
 /* =====================================================
-   28. NEW CHAT
+   33. NEW CHAT
 ===================================================== */
 
 function initializeNewChat() {
@@ -1138,12 +1744,10 @@ function initializeNewChat() {
 
 
 /* =====================================================
-   29. PROFILE MENU
+   34. PROFILE MENU
 ===================================================== */
 
 function initializeProfileMenu() {
-
-    // Ouverture et fermeture du menu profil
 
     DOM.profileButton.addEventListener("click", event => {
         event.stopPropagation();
@@ -1151,8 +1755,6 @@ function initializeProfileMenu() {
         DOM.profileMenu.classList.toggle("hidden");
     });
 
-
-    // Fermeture lorsque l'utilisateur clique ailleurs
 
     document.addEventListener("click", event => {
         if (
@@ -1164,8 +1766,6 @@ function initializeProfileMenu() {
     });
 
 
-    // Aide et assistance
-
     DOM.helpButton.addEventListener("click", () => {
         DOM.profileMenu.classList.add("hidden");
 
@@ -1174,8 +1774,6 @@ function initializeProfileMenu() {
         );
     });
 
-
-    // Déconnexion
 
     DOM.logoutButton.addEventListener("click", async () => {
 
@@ -1212,7 +1810,7 @@ function initializeProfileMenu() {
 
 
 /* =====================================================
-   30. SEARCH HISTORY
+   35. SEARCH HISTORY
 ===================================================== */
 
 function initializeHistorySearch() {
@@ -1287,39 +1885,25 @@ function initializeHistorySearch() {
 
 
 /* =====================================================
-   31. RETURN TO WELCOME SCREEN
+   36. RESTORE LAST CONVERSATION
 ===================================================== */
 
-// L'application s'ouvre toujours sur l'accueil.
-// Si elle reste en arrière-plan plus de 10 minutes (Chrome la garde
-// parfois en mémoire sans la recharger), on revient aussi à l'accueil.
+function restoreLastConversation() {
+    const savedId = localStorage.getItem(
+        AITHER.storage.activeConversation
+    );
 
-function initializeBackgroundReturn() {
-    document.addEventListener("visibilitychange", () => {
+    if (savedId && getConversationById(savedId)) {
+        openConversation(savedId);
 
-        if (document.visibilityState === "hidden") {
-            hiddenAt = Date.now();
-            return;
-        }
-
-        const away = hiddenAt ? Date.now() - hiddenAt : 0;
-
-        hiddenAt = null;
-
-        if (
-            away > AITHER.homeAfterBackgroundMs &&
-            appInitializedForUserId &&
-            !AITHER.isLoading &&
-            !DOM.promptInput.value.trim()
-        ) {
-            showWelcomeScreen(false);
-        }
-    });
+    } else {
+        showWelcomeScreen();
+    }
 }
 
 
 /* =====================================================
-   32. KEYBOARD SHORTCUTS
+   37. KEYBOARD SHORTCUTS
 ===================================================== */
 
 function initializeKeyboardShortcuts() {
@@ -1345,7 +1929,7 @@ function initializeKeyboardShortcuts() {
 
 
 /* =====================================================
-   33. INITIALIZE INTERFACE
+   38. INITIALIZE INTERFACE
 ===================================================== */
 
 function initializeInterfaceListeners() {
@@ -1362,14 +1946,13 @@ function initializeInterfaceListeners() {
     initializeWebSearch();
     initializeVoiceInput();
     initializeKeyboardShortcuts();
-    initializeBackgroundReturn();
 
     interfaceListenersInitialized = true;
 }
 
 
 /* =====================================================
-   34. LOAD AUTHENTICATED PROFILE
+   39. LOAD AUTHENTICATED PROFILE
 ===================================================== */
 
 async function loadAuthenticatedProfile(user) {
@@ -1391,9 +1974,6 @@ async function loadAuthenticatedProfile(user) {
         console.error("[AITHER PROFILE]", error);
     }
 
-    // Les métadonnées Auth servent de solution de secours
-    // si le profil n'est pas encore disponible.
-
     AITHER.user = user;
 
     AITHER.profile = data || {
@@ -1412,7 +1992,7 @@ async function loadAuthenticatedProfile(user) {
 
 
 /* =====================================================
-   35. START APPLICATION FOR USER
+   40. START APPLICATION FOR USER
 ===================================================== */
 
 async function startAppForSession(session) {
@@ -1439,16 +2019,18 @@ async function startAppForSession(session) {
 
         initializeInterfaceListeners();
 
-        // L'application s'ouvre toujours sur l'accueil.
-        showWelcomeScreen(false);
+        syncModelCapabilities();
+
+        restoreLastConversation();
 
         appInitializedForUserId = user.id;
 
         console.log("--------------------------------");
         console.log("AITHER INITIALIZED");
         console.log("Product:", AITHER.name);
-        console.log("Assistant:", AITHER.model);
+        console.log("Selected model:", getCurrentModelName());
         console.log("Authenticated user:", user.id);
+        console.log("Storage bucket:", AITHER.storage.bucket);
         console.log("--------------------------------");
 
     } catch (error) {
@@ -1465,7 +2047,7 @@ async function startAppForSession(session) {
 
 
 /* =====================================================
-   36. AUTHENTICATION LISTENER
+   41. AUTHENTICATION LISTENER
 ===================================================== */
 
 async function initializeAITHER() {
@@ -1485,8 +2067,6 @@ async function initializeAITHER() {
         return;
     }
 
-    // Écoute les connexions, déconnexions et changements de session.
-
     client.auth.onAuthStateChange((event, session) => {
 
         if (event === "SIGNED_OUT") {
@@ -1499,6 +2079,9 @@ async function initializeAITHER() {
 
             conversations = [];
             activeConversation = null;
+            AITHER.attachments = [];
+
+            renderAttachments();
 
             return;
         }
@@ -1512,16 +2095,11 @@ async function initializeAITHER() {
                 "USER_UPDATED"
             ].includes(event)
         ) {
-            // On laisse le callback Supabase se terminer avant
-            // d'effectuer d'autres requêtes réseau.
-
             setTimeout(() => {
                 startAppForSession(session);
             }, 0);
         }
     });
-
-    // Vérification de la session existante.
 
     try {
         const { data, error } = await client.auth.getSession();
@@ -1543,7 +2121,7 @@ async function initializeAITHER() {
 
 
 /* =====================================================
-   37. APPLICATION START
+   42. APPLICATION START
 ===================================================== */
 
 if (document.readyState === "loading") {
