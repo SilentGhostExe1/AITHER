@@ -1,9 +1,9 @@
 "use strict";
 
-// ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
+// ===== OMNI V1 COMPLET - GEMINI DIRECT + HUGGING FACE FALLBACK =====
 // Fallbacks texte + Pollinations + Audio / PDF / Image / Vidéo
 // COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64 + mediaType + messages
-// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE V2 | FIX CAPTION | FIX PRESENTATION | FIX GRAS UNICODE | FIX 7 MODELES IMAGE | FIX LOGO JAMAIS POLLINATIONS
+// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE V2 | FIX CAPTION | FIX PRESENTATION | FIX GRAS UNICODE | FIX 7 MODELES IMAGE | FIX LOGO JAMAIS POLLINATIONS | FIX HF FALLBACK SANS CARTE
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -163,19 +163,15 @@ function cleanMessages(input){
   return out;
 }
 
-// ===== FIX LANGUE V2 - CORRIGÉ : FRANÇAIS AVANT ESPAGNOL, SANS "un logo" =====
+// ===== FIX LANGUE V2 =====
 function detectUserLang(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase();
-  // 1. Créole d'abord, mots uniques
   const creole = ["mwen", "kijan", "sak pase", "fè m", "fè yon", "voye", "ankò", "mesi", "kijan ou", "ou ka", "ban m", "gade", "kote", "poukisa"];
   if(creole.some(w=>t.includes(w))) return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole. Do NOT use French or English." };
-  // 2. Français AVANT espagnol, sinon "un logo" fait croire que c'est de l'espagnol
   const french = ["bonjour", "salut", "je veux", "je voudrais", "fais moi", "fais-moi", "peux-tu", "tu peux", "merci", "refais", "génère", "crée", "comment", "pourquoi", "c'est quoi", "fais-moi un", "un logo", "une photo", "fais moi un"];
   if(french.some(w=>t.includes(w))) return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
-  // 3. Anglais
   const english = ["hello", "hi there", "please", "can you", "could you", "generate", "make me", "create", "i want", "i need", "how to", "what is", "tell me", "give me", "show me", "remake", "improve", "cleaner", "stylish", "logo for", "photo of"];
   if(english.some(w=>t.includes(w))) return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English. Do NOT use French. Do NOT say Voilà, Dis-moi, Ok je génère. Say Here's, Tell me, Ok I'm generating." };
-  // 4. Espagnol en dernier, SANS "un logo" / "una foto" / "crea" / "genera" qui existent aussi en français / créole
   const spanish = ["hola", "quiero", "gracias", "por favor", "como estas", "cómo", "hazme", "ayuda", "puedes", "necesito", "dime"];
   if(spanish.some(w=>t.includes(w))) return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish. Do NOT use French or English." };
   if(t.trim()==="yes" || t.trim()==="yeah" || t.trim()==="yep") return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English." };
@@ -184,7 +180,7 @@ function detectUserLang(text){
   return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
 }
 
-// ===== 7 MODELES IMAGE = 7x PLUS DE QUOTA =====
+// ===== 7 MODELES IMAGE =====
 const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3-flash-preview"];
 const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
 const GEMINI_IMAGE_MODELS = [
@@ -212,6 +208,57 @@ function buildPollinationsUrl(prompt, type){
   else if(type==="POSTER") enhanced = `Professional poster design for "${clean}", vibrant colors, cinematic, high quality, clean typography, detailed`;
   else enhanced = `High quality realistic photo of ${clean}, detailed, sharp, professional photography, natural lighting, 4k`;
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${Math.floor(Math.random()*100000)}&model=flux&nologo=true&enhance=false`;
+}
+
+// ===== HUGGING FACE IMAGE - FALLBACK GRATUIT SANS CARTE =====
+function cleanLogoText(rawText){
+  let t = normalizeBoldUnicode(rawText||"");
+  t = t.replace(/fais-moi un logo|fais moi un logo|fais-moi un|fais moi un|fais-moi|fais moi|génère un logo|génère|genere un logo|genere|crée un logo|crée|cree un logo|cree|fè m yon logo|fè m|fè yon logo|fè yon|make me a logo|make me|generate a logo|generate|create a logo|create|hazme un logo|hazme|un logo|a logo|logo/gi, "").trim();
+  t = t.replace(/^["'«]+|["'»]+$/g, "").trim();
+  return t || "Black ley";
+}
+async function callHuggingFaceImage(prompt, type = "LOGO"){
+  const token = process.env.HF_TOKEN;
+  if(!token){
+    console.log("[HF] Pas de HF_TOKEN dans Vercel");
+    return null;
+  }
+  try{
+    let finalPrompt = prompt;
+    if(type === "LOGO"){
+      const clean = cleanLogoText(prompt);
+      finalPrompt = `Professional minimalist vector logo with the exact text "${clean}", clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges`;
+    } else if(type === "POSTER"){
+      finalPrompt = `Professional poster design for "${prompt}", vibrant colors, cinematic, high quality, clean typography, detailed`;
+    } else {
+      finalPrompt = `High quality realistic photo of ${prompt}, detailed, sharp, professional photography, natural lighting, 4k`;
+    }
+    console.log("[HF] Génération:", type, finalPrompt.slice(0,120));
+    // FLUX.1-schnell = gratuit, rapide, sans carte
+    const res = await fetch("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ inputs: finalPrompt })
+    });
+    if(!res.ok){
+      const txt = await res.text().catch(()=> "");
+      console.log("[HF FAIL]", res.status, txt.slice(0,300));
+      return null;
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if(buf.length < 1000){
+      console.log("[HF] Image trop petite", buf.length);
+      return null;
+    }
+    console.log("[HF] Image OK, taille:", buf.length);
+    return `data:image/png;base64,${buf.toString("base64")}`;
+  }catch(e){
+    console.log("[HF ERROR]", e.message);
+    return null;
+  }
 }
 
 async function fetchMediaForGemini(mediaUrl){
@@ -420,6 +467,11 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
               return { reply: VR.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
             }
           } catch(e) {}
+          // Fallback HF pour vocal aussi
+          const hfVocal = await callHuggingFaceImage(transcription, "LOGO");
+          if(hfVocal){
+            return { reply: VR.imageGen("LOGO"), imageUrl: hfVocal, model: "NEXORA OMNI V1 + Hugging Face FLUX (logo vocal)" };
+          }
           return { reply: `Je ne peux pas faire ton logo là, tous les modèles image sont en quota 😅\n\nRenvoie "logo Black ley" dans 1h.`, imageUrl: null, model: "NEXORA OMNI V1 (logo vocal quota)" };
         }
         const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
@@ -438,18 +490,23 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
     }
   }
 
-  // ===== 4. TEXTE : IMAGE DEMANDÉE - LOGO = JAMAIS POLLINATIONS =====
+  // ===== 4. TEXTE : IMAGE DEMANDÉE - LOGO = GEMINI PUIS HUGGING FACE, JAMAIS POLLINATIONS =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
     if(intent.type === "LOGO"){
       try {
-        const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${normalizeBoldUnicode(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
+        const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${cleanLogoText(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
         const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
         if(logoResult.imageData){
           return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
         }
       } catch(e) {
         console.log("[OMNI] Logo Gemini échoué:", e.message);
+      }
+      // ===== FALLBACK HUGGING FACE GRATUIT =====
+      const hfImage = await callHuggingFaceImage(lastText, "LOGO");
+      if(hfImage){
+        return { reply: R.imageGen("LOGO"), imageUrl: hfImage, model: "NEXORA OMNI V1 + Hugging Face FLUX (logo)" };
       }
       return {
         reply: lang.code === "en" ? `I can't make your logo right now, all image models are out of quota 😅\n\nSend your logo request again in 1 hour, I'll make it with the exact name.`
@@ -460,6 +517,7 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
         model: "NEXORA OMNI V1 (logo quota)"
       };
     }
+    // PHOTO / POSTER : Pollinations OK
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
     console.log("[OMNI] Image Pollinations:", pollinationsUrl);
     return {
