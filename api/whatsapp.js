@@ -3,7 +3,7 @@
 // ===== OMNI V1 COMPLET - GEMINI DIRECT (pas chat.js, pas Groq) =====
 // Fallbacks texte + Pollinations + Audio / PDF / Image / Vidéo
 // COMPATIBLE RAILWAY BAILEYS : reçoit mediaBase64 + mediaType + messages
-// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE | FIX CAPTION | FIX PRESENTATION | FIX GRAS UNICODE
+// FIX 1 = rotation 2 clés | FIX 3 = vocal 1 appel | FREEFLIX | ANTI-HALLUCINATION | FIX LANGUE | FIX CAPTION | FIX PRESENTATION | FIX GRAS UNICODE | FIX 7 MODELES IMAGE | FIX LOGO JAMAIS POLLINATIONS
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00'); // Demain 10h AM Santo Domingo
 
 // ====================================================
@@ -52,10 +52,10 @@ Quand on demande une image / logo / poster / photo, tu confirmes le TYPE exact :
 - "fè m yon logo" -> LOGO, tu dis "Ok, je génère ton logo..."
 - "fè yon foto" -> PHOTO
 - "fè yon poster" -> POSTER
-RÈGLE LOGO : Un logo = logo vectoriel, pas de personne, pas de visage, pas de corps.
+RÈGLE LOGO : Un logo = logo vectoriel, pas de personne, pas de visage, pas de corps. Le texte du logo doit être EXACT, par exemple "Black ley" doit s'écrire "Black ley", pas autre chose.
 
 RÈGLE ANTI-MENSONGE IMAGE - TRÈS IMPORTANT, NE JAMAIS VIOLER
-Tu ne dois JAMAIS dire "je génère", "je prépare ça", "patiente quelques secondes", "je te prépare une version améliorée" si tu n'as PAS la photo dans le message actuel.
+Tu ne dois JAMAIS dire "je génère", "je prépare ça", "patiente quelques secondes", "c'est parti", "je te prépare une version améliorée" si tu n'as PAS la photo dans le message actuel, ou si la génération a échoué.
 Sur WhatsApp, tu ne vois la photo QUE si l'utilisateur l'envoie dans le même message que sa demande. Si l'utilisateur a envoyé la photo avant, et qu'il dit juste "oui" / "refais-la" / "améliore-la" après, tu n'as PLUS la photo. Tu ne peux pas la générer.
 Dans ce cas, tu ne promets RIEN. Tu dis dans LA LANGUE DE L'UTILISATEUR :
 - En français : "Renvoie-moi la photo avec en légende : refais-la plus nette et stylée, et je te la refais tout de suite."
@@ -117,20 +117,19 @@ function addToStats(source,text,isSuspect){
 }
 
 // ===== FIX GRAS UNICODE : "𝗿𝗲𝗳𝗮𝗶𝘀" -> "refais" =====
-// WhatsApp envoie parfois la légende en gras Unicode, le .includes("refais") ne le voyait pas
 function normalizeBoldUnicode(text){
   if(!text) return "";
   let out = "";
   for(const ch of text){
     const c = ch.codePointAt(0);
-    if(c>=0x1D400 && c<=0x1D419) out += String.fromCharCode(65 + c - 0x1D400); // A-Z gras
-    else if(c>=0x1D41A && c<=0x1D433) out += String.fromCharCode(97 + c - 0x1D41A); // a-z gras
-    else if(c>=0x1D5D4 && c<=0x1D5ED) out += String.fromCharCode(65 + c - 0x1D5D4); // A-Z sans-serif gras (WhatsApp)
-    else if(c>=0x1D5EE && c<=0x1D607) out += String.fromCharCode(97 + c - 0x1D5EE); // a-z sans-serif gras
-    else if(c>=0x1D7CE && c<=0x1D7D7) out += String.fromCharCode(48 + c - 0x1D7CE); // 0-9 gras
-    else if(c>=0x1D7EC && c<=0x1D7F5) out += String.fromCharCode(48 + c - 0x1D7EC); // 0-9 sans-serif gras
-    else if(c>=0x1D434 && c<=0x1D44D) out += String.fromCharCode(65 + c - 0x1D434); // A-Z italique
-    else if(c>=0x1D44E && c<=0x1D467) out += String.fromCharCode(97 + c - 0x1D44E); // a-z italique
+    if(c>=0x1D400 && c<=0x1D419) out += String.fromCharCode(65 + c - 0x1D400);
+    else if(c>=0x1D41A && c<=0x1D433) out += String.fromCharCode(97 + c - 0x1D41A);
+    else if(c>=0x1D5D4 && c<=0x1D5ED) out += String.fromCharCode(65 + c - 0x1D5D4);
+    else if(c>=0x1D5EE && c<=0x1D607) out += String.fromCharCode(97 + c - 0x1D5EE);
+    else if(c>=0x1D7CE && c<=0x1D7D7) out += String.fromCharCode(48 + c - 0x1D7CE);
+    else if(c>=0x1D7EC && c<=0x1D7F5) out += String.fromCharCode(48 + c - 0x1D7EC);
+    else if(c>=0x1D434 && c<=0x1D44D) out += String.fromCharCode(65 + c - 0x1D434);
+    else if(c>=0x1D44E && c<=0x1D467) out += String.fromCharCode(97 + c - 0x1D44E);
     else out += ch;
   }
   return out.normalize("NFC");
@@ -164,7 +163,7 @@ function cleanMessages(input){
   return out;
 }
 
-// ===== FIX LANGUE : détection de la langue du dernier message =====
+// ===== FIX LANGUE =====
 function detectUserLang(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase();
   const creole = ["mwen", "kijan", "sak pase", "fè m", "fè yon", "voye", "ankò", "mesi", "kijan ou", "ou ka", "ban m", "gade", "kote", "poukisa"];
@@ -181,10 +180,18 @@ function detectUserLang(text){
   return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
 }
 
-// ===== OMNI COMPLET : FALLBACKS + MULTIMODAL + POLLINATIONS =====
-const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"];
-const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"];
-const GEMINI_IMAGE_MODELS = ["gemini-2.5-flash-image", "gemini-3-pro-image-preview"];
+// ===== OMNI COMPLET : 7 MODELES IMAGE = 7x PLUS DE QUOTA =====
+const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3-flash-preview"];
+const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
+const GEMINI_IMAGE_MODELS = [
+  "nano-banana-pro-preview",
+  "gemini-3-pro-image",
+  "gemini-3-pro-image-preview",
+  "gemini-nano-banana-2.1",
+  "gemini-3.1-flash-image",
+  "gemini-3.1-flash-lite-image",
+  "gemini-2.5-flash-image"
+];
 
 function detectImageIntent(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase();
@@ -200,7 +207,8 @@ function buildPollinationsUrl(prompt, type){
   if(type==="LOGO") enhanced = `Professional minimalist vector logo for "${clean}", clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges`;
   else if(type==="POSTER") enhanced = `Professional poster design for "${clean}", vibrant colors, cinematic, high quality, clean typography, detailed`;
   else enhanced = `High quality realistic photo of ${clean}, detailed, sharp, professional photography, natural lighting, 4k`;
-  return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${Math.floor(Math.random()*100000)}&model=flux&nologo=true&enhance=true`;
+  // FIX : enhance=false, sinon Pollinations réécrit ton prompt et te sort une fille / un chat
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=1024&height=1024&seed=${Math.floor(Math.random()*100000)}&model=flux&nologo=true&enhance=false`;
 }
 
 async function fetchMediaForGemini(mediaUrl){
@@ -277,7 +285,7 @@ async function callOMNI(messagesToSend, extra = {}) {
   };
   const R = replies[lang.code] || replies.fr;
 
-  // ===== 1. PHOTO + "REFAIS" = ÉDITION AVEC NANO BANANA - LISTE ÉLARGIE + NORMALISATION GRAS =====
+  // ===== 1. PHOTO + "REFAIS" = ÉDITION AVEC NANO BANANA =====
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
     const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") ||
@@ -317,14 +325,24 @@ async function callOMNI(messagesToSend, extra = {}) {
             model: "NEXORA OMNI V1 + Nano Banana (édition)"
           };
         }
-        console.log("[OMNI] Édition sans image, fallback analyse");
+        // Pas d'image -> on dit la vérité, on ne tombe plus en analyse qui dit "c'est parti"
+        console.log("[OMNI] Édition sans image, pas de fallback menteur");
+        const failMsg = lang.code === "en" ? `I tried to remake it, but the image generation didn't return an image 😅\n\nSend it again in 1 min, I'll try again.`
+          : lang.code === "ht" ? `M te eseye refè l, men jenerasyon imaj la pa voye imaj 😅\n\nVoye l ankò nan 1 min, m ap eseye ankò.`
+          : lang.code === "es" ? `Intenté rehacerla, pero la generación no devolvió imagen 😅\n\nEnvíala de nuevo en 1 min, lo intento otra vez.`
+          : `J'ai essayé de la refaire, mais la génération n'a pas renvoyé d'image 😅\n\nRenvoie-la dans 1 min, je réessaie.`;
+        return { reply: failMsg, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée - pas d'image)" };
       } catch(e) {
-        console.log("[OMNI] Édition échouée, fallback analyse:", e.message);
+        console.log("[OMNI] Édition échouée:", e.message);
+        const failMsg2 = lang.code === "en" ? `I tried to remake it, but it failed. All image models are out of quota right now 😅\n\nSend it again in 1 hour, I'll remake it.`
+          : lang.code === "ht" ? `M te eseye refè l, men tout modèl imaj yo pa gen quota kounye a 😅\n\nVoye l ankò nan 1 èdtan, m ap refè l.`
+          : `J'ai essayé de la refaire, mais tous les modèles image sont en quota là 😅\n\nRenvoie-la dans 1h, je te la refais.`;
+        return { reply: failMsg2, imageUrl: null, model: "NEXORA OMNI V1 (édition erreur quota)" };
       }
     }
   }
 
-  // ===== 1B. TEXTE SEUL "oui / refais-la" SANS PHOTO = ON NE PROMET RIEN =====
+  // ===== 1B. TEXTE SEUL "oui / refais-la" SANS PHOTO =====
   if (!hasMedia) {
     const t = normalizeBoldUnicode(lastText).toLowerCase().trim();
     const wantsEditWithoutPhoto = (t === "oui" || t === "oui oui" || t === "wi" || t === "ok" || t === "ok fais" || t === "vas-y" || t === "vasy" || t === "yes" || t === "yeah" || t === "yep" || t === "si" || t.includes("refais") || t.includes("améliore") || t.includes("amélior") || t.includes("plus nette") || t.includes("plus styl") || t.includes("remake") || t.includes("improve")) && t.length < 80;
@@ -350,7 +368,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     const contents = [{
       role: "user",
       parts: [
-        { text: `Voici un fichier envoyé par l'utilisateur. Instruction de l'utilisateur : "${lastText}". Décris / analyse ce fichier et réponds en court, comme sur WhatsApp. Si c'est un document, résume-le. Si c'est une photo, dis ce que tu vois. NE DIS JAMAIS "je génère une version améliorée, patiente". NE TE PRÉSENTE PAS ("Je suis NEXORA OMNI V1...") sauf si on te demande qui tu es. Si c'est juste une photo sans demande d'édition claire, décris-la et dis à la fin, dans la langue de l'utilisateur, comment renvoyer la photo avec la légende pour une version refaite. ${langInstruction}` },
+        { text: `Voici un fichier envoyé par l'utilisateur. Instruction de l'utilisateur : "${lastText}". Décris / analyse ce fichier et réponds en court, comme sur WhatsApp. Si c'est un document, résume-le. Si c'est une photo, dis ce que tu vois. NE DIS JAMAIS "je génère une version améliorée, patiente, c'est parti". NE TE PRÉSENTE PAS sauf si on te demande qui tu es. Si c'est juste une photo sans demande d'édition claire, décris-la et dis à la fin, dans la langue de l'utilisateur, comment renvoyer la photo avec la légende pour une version refaite. ${langInstruction}` },
         mediaPart
       ].filter(Boolean)
     }];
@@ -358,7 +376,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     return { reply: result.reply, imageUrl: null, model: "NEXORA OMNI V1 (analyse média)" };
   }
 
-  // ===== 3. VOCAL : FIX 3 = 1 SEUL APPEL AU LIEU DE 2 =====
+  // ===== 3. VOCAL : 1 SEUL APPEL =====
   if (extra.mediaType === "audio" && hasMedia) {
     console.log("[OMNI] Vocal reçu, 1 seul appel...");
     let mediaPart = null;
@@ -370,7 +388,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     const vocalContents = [{
       role: "user",
       parts: [
-        { text: `Écoute ce vocal. Transcris-le dans ta tête, puis réponds à la personne en court, style WhatsApp, DANS LA LANGUE DU VOCAL (si le vocal est en anglais, réponds en anglais, si en créole, en créole, etc). Ne te présente pas au début sauf si on te demande qui tu es.
+        { text: `Écoute ce vocal. Transcris-le dans ta tête, puis réponds à la personne en court, style WhatsApp, DANS LA LANGUE DU VOCAL. Ne te présente pas au début sauf si on te demande qui tu es.
 Si la personne demande une image / logo / poster / photo, mets isImage à true et imageType à LOGO ou POSTER ou IMAGE.
 Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
 {"transcription": "ce que la personne a dit", "isImage": false, "imageType": "", "reply": "ta réponse courte dans la langue du vocal"}` },
@@ -392,6 +410,17 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
       const VR = replies[vocalLang.code] || R;
       const intentFromJson = parsed.isImage ? { type: parsed.imageType || "IMAGE", isImage: true } : detectImageIntent(transcription);
       if (intentFromJson.isImage) {
+        // LOGO en vocal aussi = jamais Pollinations
+        if (intentFromJson.type === "LOGO") {
+          try {
+            const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${transcription}". Clean flat design, no person, no face, centered, white background.` }] }];
+            const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
+            if (logoResult.imageData) {
+              return { reply: VR.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
+            }
+          } catch(e) {}
+          return { reply: `Je ne peux pas faire ton logo là, tous les modèles image sont en quota 😅\n\nRenvoie "logo Black ley" dans 1h.`, imageUrl: null, model: "NEXORA OMNI V1 (logo vocal quota)" };
+        }
         const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
         console.log("[OMNI] Image demandée en vocal:", transcription, "->", pollinationsUrl);
         const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
@@ -408,9 +437,31 @@ Réponds UNIQUEMENT en JSON, sans texte autour, dans ce format exact :
     }
   }
 
-  // ===== 4. TEXTE : IMAGE DEMANDÉE -> Pollinations =====
+  // ===== 4. TEXTE : IMAGE DEMANDÉE - LOGO = JAMAIS POLLINATIONS =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
+    // LOGO : uniquement Gemini image, sinon Pollinations donne une fille / un chat
+    if(intent.type === "LOGO"){
+      try {
+        const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${normalizeBoldUnicode(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
+        const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
+        if(logoResult.imageData){
+          return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
+        }
+      } catch(e) {
+        console.log("[OMNI] Logo Gemini échoué:", e.message);
+      }
+      // Si tous les modèles image sont en quota, on dit la vérité, on ne donne pas une fausse image
+      return {
+        reply: lang.code === "en" ? `I can't make your logo right now, all image models are out of quota 😅\n\nSend your logo request again in 1 hour, I'll make it with the exact name.`
+          : lang.code === "ht" ? `M pa ka fè logo w kounye a, tout modèl imaj yo pa gen quota 😅\n\nVoye demann logo w ankò nan 1 èdtan, m ap fè l ak non egzak la.`
+          : lang.code === "es" ? `No puedo hacer tu logo ahora, todos los modelos de imagen están sin cuota 😅\n\nEnvía tu pedido de logo de nuevo en 1 hora, lo haré con el nombre exacto.`
+          : `Je ne peux pas faire ton logo là, tous les modèles image sont en quota 😅\n\nRenvoie ta demande de logo dans 1h, je te le ferai avec le nom exact.`,
+        imageUrl: null,
+        model: "NEXORA OMNI V1 (logo quota)"
+      };
+    }
+    // PHOTO / POSTER : Pollinations OK, avec enhance=false
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
     console.log("[OMNI] Image Pollinations:", pollinationsUrl);
     return {
@@ -466,7 +517,7 @@ export default async function handler(req, res) {
       : mediaType === "video" ? "Décris ce que tu vois dans ce fichier"
       : "Transcris ce vocal et réponds à ce que la personne dit";
 
-    // ===== FIX CAPTION : Railway met la légende dans req.body.caption, pas dans messages =====
+    // ===== FIX CAPTION =====
     let messagesToUse = messagesFromRailway || [{ role:"user", content: req.body?.caption || req.body?.text || fallbackText }];
     const realCaption = (req.body?.caption || req.body?.text || "").trim();
     if (realCaption && realCaption !== fallbackText) {
