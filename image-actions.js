@@ -1,6 +1,7 @@
 /* =====================================================
    AITHER — Actions sur les images générées
-   Boutons : Télécharger / Partager
+   Boutons Télécharger / Partager, dans la même barre
+   que le bouton Copier.
 
    À placer dans le même dossier que index.html.
    Doit être chargé APRÈS app.js.
@@ -11,6 +12,22 @@
 (function () {
 
     const IMAGE_DATA_URL_PATTERN = /^data:image\/(png|jpeg|webp);base64,/i;
+
+    const DOWNLOAD_ICON = `
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 4V15M7 10L12 15L17 10M5 20H19"
+                stroke="currentColor" stroke-width="1.6"
+                stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+    `;
+
+    const SHARE_ICON = `
+        <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 15V3M8 7L12 3L16 7M5 12V19A2 2 0 0 0 7 21H17A2 2 0 0 0 19 19V12"
+                stroke="currentColor" stroke-width="1.6"
+                stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+    `;
 
     function getExtension(mimeType) {
         if (mimeType === "image/jpeg") return "jpg";
@@ -99,94 +116,60 @@
         }
     }
 
-    function openImageViewer(dataUrl) {
-        const viewer = window.open("", "_blank");
-        if (!viewer) return;
-
-        viewer.document.write(
-            '<title>AITHER — Image générée</title>' +
-            '<body style="margin:0;background:#0a0a12;' +
-            'display:flex;align-items:center;justify-content:center;' +
-            'min-height:100vh">' +
-            '<img src="' + dataUrl + '" ' +
-            'style="max-width:100%;max-height:100vh">' +
-            '</body>'
-        );
-        viewer.document.close();
-    }
-
-    function createActionButton(label, onClick) {
+    function createActionButton(label, iconSvg, onClick) {
         const button = document.createElement("button");
 
         button.type = "button";
-        button.textContent = label;
         button.className = "message-action image-action";
-
-        button.style.cssText =
-            "margin-top:8px;margin-right:8px;padding:6px 12px;" +
-            "border-radius:10px;border:1px solid rgba(255,255,255,0.15);" +
-            "background:transparent;color:inherit;cursor:pointer;" +
-            "font-size:13px;";
+        button.title = label;
+        button.setAttribute("aria-label", label);
+        button.innerHTML = iconSvg;
 
         button.addEventListener("click", onClick);
 
         return button;
     }
 
-    /* Remplace la fonction d'affichage d'app.js.
-       app.js appelle renderGeneratedImage(wrapper, dataUrl),
-       donc cette version est utilisée automatiquement. */
-    function renderGeneratedImageWithActions(wrapper, imageData) {
-        if (
-            !imageData ||
-            typeof imageData !== "string" ||
-            !IMAGE_DATA_URL_PATTERN.test(imageData)
-        ) {
-            return;
-        }
+    /* Enveloppe renderMessage d'app.js : une fois le message
+       affiché, on ajoute les deux boutons dans la barre d'actions
+       (celle qui contient déjà le bouton Copier). */
+    const originalRenderMessage = window.renderMessage;
 
-        const container = document.createElement("div");
-        container.className = "message-generated-image";
-
-        const image = document.createElement("img");
-
-        image.src = imageData;
-        image.alt = "Image générée par NEXORA OMNI V1";
-        image.loading = "lazy";
-        image.decoding = "async";
-
-        image.style.display = "block";
-        image.style.width = "100%";
-        image.style.maxWidth = "640px";
-        image.style.height = "auto";
-        image.style.borderRadius = "14px";
-        image.style.objectFit = "contain";
-        image.style.marginTop = "12px";
-        image.style.cursor = "zoom-in";
-
-        image.addEventListener("error", () => {
-            container.remove();
-            notify("Impossible d'afficher l'image générée.");
-        });
-
-        image.addEventListener("click", () => openImageViewer(imageData));
-
-        const actions = document.createElement("div");
-        actions.className = "message-image-actions";
-
-        actions.appendChild(
-            createActionButton("Télécharger", () => downloadImage(imageData))
-        );
-
-        actions.appendChild(
-            createActionButton("Partager", () => shareImage(imageData))
-        );
-
-        container.appendChild(image);
-        container.appendChild(actions);
-        wrapper.appendChild(container);
+    if (typeof originalRenderMessage !== "function") {
+        console.error("[AITHER IMAGE ACTIONS] renderMessage introuvable. Vérifie que app.js est chargé avant ce fichier.");
+        return;
     }
 
-    window.renderGeneratedImage = renderGeneratedImageWithActions;
+    window.renderMessage = function (message, animate = true) {
+        const wrapper = originalRenderMessage(message, animate);
+
+        if (
+            !wrapper ||
+            !message ||
+            message.role !== "assistant" ||
+            typeof message.imageDataUrl !== "string" ||
+            !IMAGE_DATA_URL_PATTERN.test(message.imageDataUrl)
+        ) {
+            return wrapper;
+        }
+
+        const actions = wrapper.querySelector(".message-actions");
+
+        if (!actions || actions.querySelector(".image-action")) {
+            return wrapper;
+        }
+
+        const dataUrl = message.imageDataUrl;
+
+        actions.appendChild(
+            createActionButton("Télécharger", DOWNLOAD_ICON, () => downloadImage(dataUrl))
+        );
+
+        actions.appendChild(
+            createActionButton("Partager", SHARE_ICON, () => shareImage(dataUrl))
+        );
+
+        return wrapper;
+    };
 
 })();
