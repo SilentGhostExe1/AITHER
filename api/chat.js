@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — NEXORA ONE + NEXORA OMNI V1
    Secure AI Chat Backend
-   Version 3.9.0
+   Version 4.0.0
 
    Supabase Authentication + Conversation Storage
    Supabase Private Storage Attachments
@@ -13,12 +13,19 @@
    Model-generated dynamic welcome
    Nano Banana multi-model image generation and editing
    Multilingual image intent classification (logo/icon/poster/photo)
+   Auto image intent detection on standard chat (fix: "je génère" sans image)
 
    AITHER Intelligence — Shared Model Identity
    Private prompts embedded in this file
 ===================================================== */
 
 "use strict";
+
+/* =====================================================
+   FIX VERCEL : la génération d'image peut prendre 55 s.
+   Sans ceci, Vercel coupe la réponse à 10 s (Hobby) / 60 s (Pro non configuré).
+===================================================== */
+export const config = { maxDuration: 60 };
 
 /* 1. CONFIGURATION */
 
@@ -2039,6 +2046,95 @@ Return ONLY valid JSON, no markdown, no explanation:
     };
 }
 
+/* =====================================================
+   FIX CRITIQUE : DÉTECTION AUTO D'INTENTION IMAGE
+   Quand l'utilisateur écrit dans le chat "génère un logo",
+   on doit DÉTECTER que c'est une demande d'image, puis
+   générer RÉELLEMENT l'image au lieu de laisser le modèle
+   répondre "Ok je génère..." sans rien faire.
+===================================================== */
+async function isImageGenerationRequest(text) {
+    const empty = { isImageRequest: false, imageType: "other", imagePrompt: "" };
+
+    if (!text || text.trim().length < 3) return empty;
+
+    const apiKey =
+        process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
+
+    if (!apiKey) return empty;
+
+    const safe = String(text).slice(0, 800);
+
+    try {
+        const res = await fetch(
+            `${GEMINI_API_URL}gemini-2.0-flash:generateContent`,
+            {
+                method: "POST",
+                headers: {
+                    "x-goog-api-key": apiKey,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    contents: [{
+                        role: "user",
+                        parts: [{
+                            text: `Detect if the user wants to GENERATE/CREATE a NEW image.
+
+The user message can be in ANY language (French, English, Spanish, Haitian Creole, Arabic, Chinese, etc.).
+
+User message:
+"""${safe}"""
+
+Rules:
+- isImageRequest = true ONLY if user asks to CREATE / GENERATE / DRAW / MAKE a visual (logo, icon, poster, illustration, photo, banner, thumbnail, drawing).
+- isImageRequest = false if user only ASKS ABOUT images, DESCRIBES an existing image, ANALYZES an attached image, or wants text/code/document.
+- imageType: "logo" | "icon" | "poster" | "illustration" | "photo" | "other"
+- imagePrompt: a refined self-contained ENGLISH description of the image to generate, keeping ALL user details (colors, subject, style, text on logo, brand name...).
+
+Return ONLY valid JSON:
+{"isImageRequest":true|false,"imageType":"...","imagePrompt":"<english description>"}`
+                        }]
+                    }],
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        maxOutputTokens: 250
+                    }
+                }),
+                signal: AbortSignal.timeout(4500)
+            }
+        );
+
+        if (!res.ok) {
+            console.error("[AITHER INTENT] HTTP", res.status);
+            return empty;
+        }
+
+        const data = await res.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (!raw) return empty;
+
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch { return empty; }
+
+        const isImageRequest = parsed.isImageRequest === true;
+        const imageType = ["logo", "icon", "poster", "illustration", "photo", "other"]
+            .includes(parsed.imageType) ? parsed.imageType : "other";
+        const imagePrompt = typeof parsed.imagePrompt === "string"
+            ? parsed.imagePrompt.trim().slice(0, 1500)
+            : "";
+
+        return {
+            isImageRequest: isImageRequest && imagePrompt.length > 3,
+            imageType,
+            imagePrompt
+        };
+
+    } catch (e) {
+        console.error("[AITHER INTENT] Error:", e.message);
+        return empty;
+    }
+}
+
 /* 19. NANO BANANA IMAGE GENERATION */
 
 async function generateNanoBananaImage(prompt, attachments = []) {
@@ -2401,7 +2497,7 @@ export default async function handler(req, res) {
             });
         }
 
-        /* Image generation */
+        /* Image generation (route explicite) */
 
         if (body.action === "generate-image") {
             currentStage = "IMAGE_VALIDATION";
@@ -2574,6 +2670,91 @@ export default async function handler(req, res) {
                 content: storedUserMessage
             }
         ].slice(-MAX_MESSAGES);
+
+        /* =====================================================
+           FIX CRITIQUE : DÉTECTION AUTO D'IMAGE
+           Si l'utilisateur demande une image dans le chat,
+           on la génère RÉELLEMENT ici, puis on renvoie
+           l'image + un texte de confirmation.
+           Ça évite que le modèle dise "je génère..." sans
+           que le backend ne déclenche vraiment la génération.
+        ===================================================== */
+        if (
+            selectedModel.provider === "gemini" &&
+            selectedModel.multimodal &&
+            latestUserMessage &&
+            latestUserMessage.trim().length >= 3
+        ) {
+            const imageIntent = await isImageGenerationRequest(
+                latestUserMessage
+            );
+
+            console.log("[AITHER CHAT] Image intent:", imageIntent);
+
+            if (imageIntent.isImageRequest) {
+                try {
+                    currentStage = "AUTO_IMAGE_GENERATION";
+
+                    const generated = await generateNanoBananaImage(
+                        imageIntent.imagePrompt,
+                        attachments
+                    );
+
+                    const typeLabel =
+                        imageIntent.imageType === "logo" ? "logo" :
+                        imageIntent.imageType === "poster" ? "poster" :
+                        imageIntent.imageType === "icon" ? "icône" :
+                        imageIntent.imageType === "illustration" ? "illustration" :
+                        imageIntent.imageType === "photo" ? "image" :
+                        "visuel";
+
+                    const confirmText = generated.text ||
+                        `✅ Voici ton ${typeLabel}, généré selon ta demande.`;
+
+                    /* On sauvegarde quand même le tour pour la mémoire */
+                    try {
+                        await saveConversationTurn(
+                            conversationId,
+                            user.id,
+                            requestedModel,
+                            storedUserMessage,
+                            confirmText
+                        );
+                    } catch (saveErr) {
+                        console.error(
+                            "[AITHER CHAT] Save failed:",
+                            saveErr.code
+                        );
+                        /* On ne bloque pas la réponse image */
+                    }
+
+                    return res.status(200).json({
+                        success: true,
+                        reply: confirmText,
+                        image: {
+                            mimeType: generated.mimeType,
+                            base64: generated.imageBase64,
+                            dataUrl:
+                                `data:${generated.mimeType};base64,${generated.imageBase64}`
+                        },
+                        imageModel: generated.actualModel,
+                        imageType: generated.imageType,
+                        autoGenerated: true,
+                        model: {
+                            id: requestedModel,
+                            name: selectedModel.name
+                        }
+                    });
+
+                } catch (imgErr) {
+                    console.error(
+                        "[AITHER CHAT] Auto image gen failed, fallback to text:",
+                        imgErr.code || imgErr.message
+                    );
+                    /* On continue vers le chat texte normal */
+                }
+            }
+        }
 
         currentStage = selectedModel.provider === "groq"
             ? "GROQ_GENERATION"
