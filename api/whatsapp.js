@@ -1,6 +1,6 @@
 "use strict";
 
-// ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE + CONTEXTE TEST =====
+// ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE + CONTEXTE TEST + CUTOFF MULTILINGUE =====
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -343,7 +343,6 @@ async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
   const lang = detectUserLang(lastText);
-  // 1er message = messagesToSend a 1 seul message, ou extra.isFirstMessage venant de Railway
   const isFirstMessage = extra.isFirstMessage === true || messagesToSend.length <= 1;
   const firstMsgInstruction = isFirstMessage
     ? "C'est le PREMIER message de cet utilisateur. Présente-toi brièvement en 1 phrase dans sa langue, puis réponds à sa demande."
@@ -523,7 +522,21 @@ export default async function handler(req, res) {
   }
   if(req.method!=="POST"){ res.setHeader("Allow","POST"); return res.status(405).json({success:false, error:"Méthode non autorisée."}); }
   if(isAfterCutoff){
-    return res.status(200).json({ success:true, reply: formatForWhatsApp("👋 Session NEXORA OMNI V1 sur WhatsApp terminée.\n\nOMNI était là pour aujourd'hui seulement. Il est de retour sur le site :\n👉 https://aither-pi.vercel.app\n\nSur WhatsApp, c'est NEXORA ONE qui reprend. 😊"), modelUsed:"OMNI_OFF", omniOff:true });
+    let lastMsg = "";
+    try {
+      const msgs = req.body?.messages;
+      if (Array.isArray(msgs) && msgs.length > 0) lastMsg = msgs[msgs.length-1]?.content || "";
+      if (!lastMsg) lastMsg = req.body?.text || req.body?.caption || "";
+    } catch {}
+    const langCutoff = detectUserLang(lastMsg);
+    const cutoffMsgs = {
+      en: "👋 NEXORA OMNI V1 session on WhatsApp is over.\n\nOMNI was here for today only. He is back on the website:\n👉 https://aither-pi.vercel.app\n\nOn WhatsApp, NEXORA ONE is taking back its place. 😊",
+      es: "👋 La sesión de NEXORA OMNI V1 en WhatsApp ha terminado.\n\nOMNI estuvo aquí solo por hoy. Está de vuelta en el sitio web:\n👉 https://aither-pi.vercel.app\n\nEn WhatsApp, NEXORA ONE retoma su lugar. 😊",
+      ht: "👋 Sesyon NEXORA OMNI V1 sou WhatsApp fini.\n\nOMNI te la pou jodi a sèlman. Li tounen sou sit la:\n👉 https://aither-pi.vercel.app\n\nSou WhatsApp, se NEXORA ONE k ap repran plas li. 😊",
+      fr: "👋 Session NEXORA OMNI V1 sur WhatsApp terminée.\n\nOMNI était là pour aujourd'hui seulement. Il est de retour sur le site :\n👉 https://aither-pi.vercel.app\n\nSur WhatsApp, c'est NEXORA ONE qui reprend. 😊"
+    };
+    const cutoffReply = cutoffMsgs[langCutoff.code] || cutoffMsgs.fr;
+    return res.status(200).json({ success:true, reply: formatForWhatsApp(cutoffReply), modelUsed:"OMNI_OFF", omniOff:true });
   }
   const secret = process.env.WHATSAPP_BOT_SECRET;
   if(!secret) return res.status(500).json({success:false, error:"Erreur interne."});
