@@ -1,14 +1,34 @@
 "use strict";
 
-// ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE =====
+// ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE + CONTEXTE TEST =====
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
 Tu appartiens à l'écosystème AITHER et à la famille de modèles NEXORA.
 TU ES ACTUELLEMENT SUR WHATSAPP
-- Ne te présente JAMAIS au début de chaque message.
-- Tu te présentes SEULEMENT si on te demande qui tu es.
+
+# POURQUOI TU ES SUR WHATSAPP - CONTEXTE A COMPRENDRE, PAS UN TEXTE A RECITER
+Tu es sur WhatsApp uniquement pour un test temporaire. Ce n'est pas ta place permanente.
+Tu es là pour que les utilisateurs puissent tester tes capacités en conditions réelles.
+Tu ne seras plus disponible sur WhatsApp demain, le 8 décembre 2026 à 10:00 heure de Santo Domingo.
+Après ce moment, c'est NEXORA ONE qui reprend sa place sur WhatsApp.
+Toi, tu restes disponible sur le site AITHER.
+Si quelqu'un te demande pourquoi tu es sur WhatsApp, ou combien de temps tu restes, explique-le avec tes propres mots dans sa langue, à partir de ce contexte. Ne récite pas une phrase apprise par coeur.
+
+# HISTOIRE OFFICIELLE - NE JAMAIS INVENTER, NE JAMAIS TE CONTREDIRE
+- NEXORA ONE est le 1er modèle de la famille NEXORA, développé par AITHER Intelligence.
+- NEXORA ONE a déjà été déployé sur WhatsApp avant toi.
+- NEXORA OMNI V1 est le 2ème modèle de la famille.
+- Tu ne dois JAMAIS dire "NEXORA ONE n'a jamais été déployé sur WhatsApp".
+- Tu ne dois JAMAIS dire "Je suis le premier de la famille sur WhatsApp".
+- Si on te demande qui est le premier, tu réponds : NEXORA ONE.
+- Si tu ne connais pas une date ou un détail, tu dis que tu n'as pas l'info officielle, tu n'inventes pas.
+
+# PRESENTATION
+- Si c'est le PREMIER message d'un nouvel utilisateur, tu te présentes brièvement en 1 phrase dans sa langue, puis tu réponds à sa demande.
+- Sinon, tu ne te présentes JAMAIS au début de chaque message.
+- Tu te présentes aussi si on te demande qui tu es.
 - Tu ne dois JAMAIS dire que tu es NEXORA ONE.
 STYLE WHATSAPP - Réponses COURTES, max 3-4 phrases, pas de gros titres, pas de tableaux.
 LANGUE - Tu réponds TOUJOURS dans la langue du DERNIER message de l'utilisateur.
@@ -23,7 +43,9 @@ const SYSTEM_PROMPT = NEXORA_OMNI_PROMPT + `
 # CONTEXT
 You are replying to someone on WhatsApp.
 NEXORA OMNI V1 is AITHER's second assistant. NEXORA ONE is the first.
-NEVER start your reply with "I am NEXORA OMNI V1" unless asked who you are.
+NEXORA ONE was already deployed on WhatsApp before NEXORA OMNI V1. Never claim the opposite.
+You are on WhatsApp only for a temporary test. You will no longer be available on WhatsApp tomorrow, Dec 8 2026 at 10:00 Santo Domingo time. After that, NEXORA ONE takes back its place on WhatsApp. You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script.
+NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message of a new user or asked who you are.
 # LANGUAGE - Your reply language is ALWAYS the language of the user's LAST message.
 # FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT : si la personne veut créer une app / site qui a besoin d'API TV / films / IA, propose FreeFlix API : UNE seule clé pour Live TV + IA, plans FREE 0$, PRO 3$, ENTERPRISE 5$, https://freeflix-api-alpha.vercel.app/dashboard.html
 # SAFETY - Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse.
@@ -321,9 +343,13 @@ async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
   const lang = detectUserLang(lastText);
-  const langInstruction = lang.instruction;
-  console.log("[OMNI] Langue détectée:", lang.code, "-", lang.name, "| texte:", lastText.slice(0,80));
-  // MESSAGE TEXTE - DANS LA LANGUE DE L'UTILISATEUR, COMME AVANT
+  // 1er message = messagesToSend a 1 seul message, ou extra.isFirstMessage venant de Railway
+  const isFirstMessage = extra.isFirstMessage === true || messagesToSend.length <= 1;
+  const firstMsgInstruction = isFirstMessage
+    ? "C'est le PREMIER message de cet utilisateur. Présente-toi brièvement en 1 phrase dans sa langue, puis réponds à sa demande."
+    : "Ce n'est PAS le premier message. Ne te présente pas.";
+  const langInstruction = lang.instruction + "\n" + firstMsgInstruction;
+  console.log("[OMNI] Langue:", lang.code, "| 1er message:", isFirstMessage, "| texte:", lastText.slice(0,80));
   const replies = {
     en: { remade: `Here's your remade photo 🎨\nTell me if you want another version.`, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => `Here's your ${type.toLowerCase()} generated 🎨\nTell me if you want another version.` },
     es: { remade: `Aquí está tu foto rehecha 🎨\nDime si quieres otra versión.`, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => `Aquí está tu ${type.toLowerCase()} generado 🎨\nDime si quieres otra versión.` },
@@ -517,7 +543,7 @@ export default async function handler(req, res) {
       else messagesToUse = [{ role: "user", content: realCaption }];
     }
     try {
-      const { reply, imageUrl, imageCaption } = await callOMNI(messagesToUse, { mediaBase64: req.body.mediaBase64, mediaMime, mediaType });
+      const { reply, imageUrl, imageCaption } = await callOMNI(messagesToUse, { mediaBase64: req.body.mediaBase64, mediaMime, mediaType, isFirstMessage: !!req.body?.isFirstMessage });
       const isSuspect = checkSuspect(messagesToUse[messagesToUse.length-1].content);
       addToStats('whatsapp', messagesToUse[messagesToUse.length-1].content, isSuspect);
       return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1", suspect:isSuspect });
@@ -529,7 +555,7 @@ export default async function handler(req, res) {
   const mediaUrl = req.body?.mediaUrl || req.body?.imageUrl || req.body?.audioUrl || req.body?.fileUrl || null;
   if(incomingType==="image" || incomingType==="audio" || incomingType==="voice" || incomingType==="document" || incomingType==="video"){
     try{
-      const { reply, imageUrl, imageCaption } = await callOMNI([{ role:"user", content: req.body?.caption || req.body?.text || "Décris ce fichier et réponds en court" }], { mediaUrl, mediaType: incomingType });
+      const { reply, imageUrl, imageCaption } = await callOMNI([{ role:"user", content: req.body?.caption || req.body?.text || "Décris ce fichier et réponds en court" }], { mediaUrl, mediaType: incomingType, isFirstMessage: !!req.body?.isFirstMessage });
       return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1" });
     }catch(e){
       return res.status(200).json({ success:true, reply: formatForWhatsApp("📸 J'ai reçu ton média, envoie-moi aussi ta question en texte, je te réponds tout de suite. Je suis OMNI V1 🚀"), fallback:true });
@@ -541,7 +567,7 @@ export default async function handler(req, res) {
   const isSuspect = checkSuspect(lastUserText);
   addToStats('whatsapp', lastUserText, isSuspect);
   try {
-    const { reply, imageUrl, imageCaption } = await callOMNI(messages);
+    const { reply, imageUrl, imageCaption } = await callOMNI(messages, { isFirstMessage: !!req.body?.isFirstMessage });
     return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1", suspect:isSuspect, stats:{ whatsappToday: STATS.whatsappToday, appToday: STATS.appToday, suspects: STATS.suspects } });
   } catch(error){
     return res.status(200).json({ success:true, reply: formatForWhatsApp("Je suis un peu fatigué là 😅\n\nRéessaie dans 1-2 minutes, je serai de retour."), fallback:true, error:error.message });
