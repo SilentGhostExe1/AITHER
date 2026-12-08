@@ -2,6 +2,7 @@
 
 // ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE + CONTEXTE TEST + CUTOFF MULTILINGUE =====
 // PROLONGE JUSQU'AU 15 DECEMBRE 2026 10:00 SANTO DOMINGO
+// ORDRE IMAGES : REPLICATE (8) -> GEMINI NANO BANANA / IMAGEN 4 ULTRA -> POLLINATIONS EN DERNIER
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -134,7 +135,8 @@ function detectUserLang(text){
 
 const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3-flash-preview"];
 const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
-const GEMINI_IMAGE_MODELS = ["nano-banana-pro-preview","gemini-3-pro-image","gemini-3-pro-image-preview","gemini-nano-banana-2.1","gemini-3.1-flash-image","gemini-3.1-flash-lite-image","gemini-2.5-flash-image"];
+// ===== GEMINI IMAGES : NANO BANANA + IMAGEN 4 ULTRA - APRES REPLICATE, AVANT POLLINATIONS =====
+const GEMINI_IMAGE_MODELS = ["nano-banana-pro-preview","gemini-nano-banana-2.1","gemini-3-pro-image","gemini-3-pro-image-preview","imagen-4.0-ultra-generate-001","gemini-3.1-flash-image","gemini-3.1-flash-lite-image","gemini-2.5-flash-image"];
 
 function detectImageIntent(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase();
@@ -168,10 +170,16 @@ function cleanLogoText(rawText){
   return t || "Black ley";
 }
 
+// ===== REPLICATE : 8 MODELES - TES ANCIENS + TES NOUVEAUX =====
 const REPLICATE_MODELS = [
   { name: "flux 3", slug: "black-forest-labs/flux-1.1-pro" },
   { name: "flux-3.1-image", slug: "black-forest-labs/flux-1.1-pro-ultra" },
-  { name: "gpt-2.5-image", slug: "openai/gpt-image-1" }
+  { name: "flux-2-max", slug: "black-forest-labs/flux-2-max" },
+  { name: "flux-2-pro", slug: "black-forest-labs/flux-2-pro" },
+  { name: "gpt-image-1", slug: "openai/gpt-image-1" },
+  { name: "gpt-image-1.5", slug: "openai/gpt-image-1.5" },
+  { name: "gpt-image-2", slug: "openai/gpt-image-2" },
+  { name: "gpt-image-2.6-flare", slug: "openai/gpt-image-2.6-flare" }
 ];
 
 async function replicatePoll(getUrl, token){
@@ -206,7 +214,7 @@ async function callReplicateImage(prompt, type = "LOGO"){
         body: JSON.stringify({ input: { prompt: finalPrompt } })
       });
       const pred = await start.json().catch(()=>null);
-      if(!start.ok){ console.log("[REPLICATE FAIL]", m.name, pred?.detail || start.status); continue; }
+      if(!start.ok){ console.log("[REPLICATE FAIL]", m.name, pred?.detail || pred?.error || start.status); continue; }
       if(!pred?.urls?.get) continue;
       const data = await replicatePoll(pred.urls.get, token);
       if(!data) continue;
@@ -340,6 +348,24 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
   throw new Error(lastError || "Gemini indisponible");
 }
 
+// ===== NOUVEAU : GEMINI IMAGE POUR TOUS LES TYPES, PAS QUE LOGO - FIX DU BUG POLLINATIONS =====
+async function callGeminiImage(prompt, type, langInstruction){
+  let finalPrompt = prompt;
+  if(type === "LOGO"){
+    finalPrompt = `Create a professional minimalist vector logo with the exact text "${cleanLogoText(prompt)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges.`;
+  } else if(type === "POSTER"){
+    finalPrompt = `Professional poster design for "${prompt}", vibrant colors, cinematic, high quality, clean typography, detailed`;
+  } else {
+    finalPrompt = `High quality illustration / photo of ${prompt}, detailed, sharp, professional, natural lighting, 4k, cinematic`;
+  }
+  try{
+    const contents = [{ role:"user", parts:[{ text: finalPrompt + ` ${langInstruction||""}` }] }];
+    const r = await callGeminiWithFallback(contents, true, false, langInstruction);
+    if(r.imageData) return r.imageData;
+  }catch(e){ console.log("[GEMINI IMAGE FAIL]", type, e.message); }
+  return null;
+}
+
 async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
@@ -433,11 +459,8 @@ async function callOMNI(messagesToSend, extra = {}) {
         if (intentFromJson.type === "LOGO") {
           const replicateVocal = await callReplicateImage(transcription, "LOGO");
           if(replicateVocal) return { reply: VR.imageGen("LOGO"), imageUrl: replicateVocal, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate (logo vocal)" };
-          try {
-            const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${transcription}". Clean flat design, no person, no face, centered, white background.` }] }];
-            const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
-            if (logoResult.imageData) return { reply: VR.imageGen("LOGO"), imageUrl: logoResult.imageData, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
-          } catch(e) {}
+          const geminiVocalLogo = await callGeminiImage(transcription, "LOGO", langInstruction);
+          if(geminiVocalLogo) return { reply: VR.imageGen("LOGO"), imageUrl: geminiVocalLogo, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
           const pollinationsVocal = buildPollinationsUrl(transcription, "LOGO");
           return { reply: VR.imageGen("LOGO"), imageUrl: pollinationsVocal, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Pollinations gptimage (logo vocal)" };
         }
@@ -445,6 +468,11 @@ async function callOMNI(messagesToSend, extra = {}) {
         if(replicateVocalImg) {
           const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
           return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: replicateVocalImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate (vocal image)" };
+        }
+        const geminiVocalImg = await callGeminiImage(transcription, intentFromJson.type, langInstruction);
+        if(geminiVocalImg){
+          const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
+          return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: geminiVocalImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Nano Banana (vocal image)" };
         }
         const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
         const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
@@ -465,6 +493,11 @@ async function callOMNI(messagesToSend, extra = {}) {
             if(repImg){
               const heard = vocalLang.code==="ht" ? `M tande: "${transcription}"\n\n` : vocalLang.code==="en" ? `I heard: "${transcription}"\n\n` : vocalLang.code==="es" ? `Escuché: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
               return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: repImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate Whisper + Replicate Image (relais)" };
+            }
+            const gemImg = await callGeminiImage(transcription, intentRelay.type, langInstruction);
+            if(gemImg){
+              const heard = vocalLang.code==="ht" ? `M tande: "${transcription}"\n\n` : vocalLang.code==="en" ? `I heard: "${transcription}"\n\n` : vocalLang.code==="es" ? `Escuché: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
+              return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: gemImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate Whisper + Nano Banana (relais)" };
             }
           }
           try{
@@ -487,16 +520,16 @@ async function callOMNI(messagesToSend, extra = {}) {
     if(intent.type === "LOGO"){
       const replicateFirst = await callReplicateImage(lastText, "LOGO");
       if(replicateFirst) return { reply: R.imageGen("LOGO"), imageUrl: replicateFirst, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate (logo)" };
-      try {
-        const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${cleanLogoText(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
-        const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
-        if(logoResult.imageData) return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
-      } catch(e) { console.log("[OMNI] Logo Gemini échoué:", e.message); }
+      const geminiLogo = await callGeminiImage(lastText, "LOGO", langInstruction);
+      if(geminiLogo) return { reply: R.imageGen("LOGO"), imageUrl: geminiLogo, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
       const pollinationsLogo = buildPollinationsUrl(cleanLogoText(lastText), "LOGO");
       return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, imageCaption: branding, model: "NEXORA OMNI V1 + Pollinations gptimage (logo)" };
     }
+    // FIX : IMAGE / POSTER passe maintenant aussi par Gemini avant Pollinations
     const replicateImg = await callReplicateImage(lastText, intent.type);
     if(replicateImg) return { reply: R.imageGen(intent.type), imageUrl: replicateImg, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate" };
+    const geminiImg = await callGeminiImage(lastText, intent.type, langInstruction);
+    if(geminiImg) return { reply: R.imageGen(intent.type), imageUrl: geminiImg, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana / Imagen 4 Ultra" };
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
     return { reply: R.imageGen(intent.type), imageUrl: pollinationsUrl, imageCaption: branding, model: "NEXORA OMNI V1 + Pollinations" };
   }
