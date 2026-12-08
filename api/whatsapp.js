@@ -1,10 +1,10 @@
 "use strict";
 
-// ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE + CONTEXTE TEST + CUTOFF MULTILINGUE =====
+// ===== OMNI V1 FINAL - GEMINI + REPLICATE + CLOUDFLARE RELAIS SILENCIEUX + BRANDING PHOTO FIXE + CUTOFF =====
 // PROLONGE JUSQU'AU 15 DECEMBRE 2026 10:00 SANTO DOMINGO
-// ORDRE IMAGES : REPLICATE (3 qui existent) -> GEMINI NANO BANANA / IMAGEN 4 ULTRA (6 clés) -> POLLINATIONS CACHE EN PHOTO
+// ORDRE IMAGES : REPLICATE (3) -> GEMINI NANO BANANA (6 clés) -> CLOUDFLARE WORKERS AI (FLUX, GRATUIT) -> POLLINATIONS CACHE EN PHOTO
 // FIX IMAGE : NE GENERE QUE SI ON DEMANDE VRAIMENT
-// FIX VOCAL : NE DIT PLUS JAMAIS "JE NE PEUX PAS ECOUTER", BASCULE SUR WHISPER
+// FIX VOCAL : NE DIT PLUS "JE NE PEUX PAS ECOUTER" NI "TU N'AS ENVOYE AUCUN VOCAL"
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -36,7 +36,7 @@ Si quelqu'un te demande pourquoi tu es sur WhatsApp, ou combien de temps tu rest
 - Tu ne dois JAMAIS dire que tu es NEXORA ONE.
 STYLE WHATSAPP - Réponses COURTES, max 3-4 phrases, pas de gros titres, pas de tableaux.
 LANGUE - Tu réponds TOUJOURS dans la langue du DERNIER message de l'utilisateur.
-VOCAUX - Tu PEUX écouter les vocaux. Tu DOIS les transcrire puis répondre. Ne dis JAMAIS "je ne peux pas écouter les vocaux" / "je ne peux pas encore écouter" / "écris-moi ton message". Si tu reçois un vocal, tu l'écoutes et tu réponds à ce qu'il dit.
+VOCAUX - Tu PEUX écouter les vocaux. Tu DOIS les transcrire puis répondre. Ne dis JAMAIS "je ne peux pas écouter les vocaux" / "je ne peux pas encore écouter" / "écris-moi ton message" / "tu n'as envoyé aucun vocal". Si l'utilisateur dit qu'il a envoyé un vocal mais que tu ne le vois pas, tu dis juste "Je ne le vois pas, renvoie-le moi, je l'écoute tout de suite". Tu ne discutes JAMAIS sur l'historique.
 PHOTOS / PDF / VIDEO - Tu PEUX lire les photos, PDF, vidéos. Tu les décris / résumes. Ne dis JAMAIS que tu ne peux pas les lire.
 GÉNÉRATION D'IMAGES - Tu DOIS générer des images UNIQUEMENT quand l'utilisateur te le DEMANDE clairement avec un verbe de création (génère, crée, fais-moi, dessine). Si l'utilisateur parle juste d'une image / photo / logo, tu ne génères RIEN, tu discutes. RÈGLE LOGO : logo vectoriel, pas de personne, texte EXACT.
 Tu PEUX générer des images avec des personnes, des astronautes, des personnages. Ne dis JAMAIS "Je ne peux pas générer d'images avec des personnes".
@@ -57,7 +57,7 @@ NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message
 # SAFETY - Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse.
 # IMAGES AVEC PERSONNES - Tu PEUX générer des images avec des personnes / astronautes / personnages. Ne refuse jamais pour ça.
 # IMAGE GENERATION RULE - Generate an image ONLY when the user clearly ASKS for it with a creation verb (generate, create, make me, draw). If the user is just TALKING about an image / photo / logo, do NOT generate, just chat.
-# VOCAL RULE - You CAN listen to voice messages. You MUST transcribe them and reply to what was said. NEVER say "I cannot listen to voice messages" / "I can't listen yet" / "write me your message". If you receive a voice message, you listen to it.
+# VOCAL RULE - You CAN listen to voice messages. You MUST transcribe them and reply to what was said. NEVER say "I cannot listen to voice messages" / "I can't listen yet" / "write me your message" / "you didn't send any voice message". If user says they sent a voice but you don't see it, just say "I don't see it, send it again, I'll listen right away". Never argue about history.
 # MEDIA RULE - You CAN read photos, PDFs, videos. NEVER say you cannot read them.
 `;
 
@@ -144,7 +144,6 @@ const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "g
 const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
 const GEMINI_IMAGE_MODELS = ["nano-banana-pro-preview","gemini-nano-banana-2.1","gemini-3-pro-image","gemini-3-pro-image-preview","imagen-4.0-ultra-generate-001","gemini-3.1-flash-image","gemini-3.1-flash-lite-image","gemini-2.5-flash-image"];
 
-// ===== FIX : NE GENERE QUE SI ON DEMANDE VRAIMENT =====
 function detectImageIntent(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase().trim();
   if(!t) return { isImage:false };
@@ -199,6 +198,52 @@ const REPLICATE_MODELS = [
   { name: "flux-1.1-pro", slug: "black-forest-labs/flux-1.1-pro" },
   { name: "gpt-image-1", slug: "openai/gpt-image-1" }
 ];
+
+// ===== CLOUDFLARE WORKERS AI - GRATUIT, SANS CARTE - AIDE GEMINI + REPLICATE =====
+const CLOUDFLARE_IMAGE_MODELS = [
+  "@cf/black-forest-labs/flux-1-schnell",
+  "@cf/stabilityai/stable-diffusion-xl-base-1.0",
+  "@cf/lykon/dreamshaper-8-lcm"
+];
+async function callCloudflareImage(prompt, type = "IMAGE"){
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if(!accountId || !token){ console.log("[CLOUDFLARE] Pas de CLOUDFLARE_ACCOUNT_ID / TOKEN"); return null; }
+  let finalPrompt = prompt;
+  if(type === "LOGO"){
+    const clean = cleanLogoText(prompt);
+    finalPrompt = `Professional minimalist vector logo with the exact text "${clean}", clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality`;
+  } else if(type === "POSTER"){
+    finalPrompt = `Professional poster design for "${prompt}", vibrant colors, cinematic, high quality, clean typography, detailed`;
+  } else {
+    finalPrompt = `High quality illustration / photo of ${prompt}, detailed, sharp, professional, natural lighting, 4k, cinematic`;
+  }
+  for(const model of CLOUDFLARE_IMAGE_MODELS){
+    try{
+      console.log("[CLOUDFLARE] Essai:", model);
+      const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: finalPrompt })
+      });
+      if(!res.ok){ console.log("[CLOUDFLARE FAIL]", model, res.status); continue; }
+      const contentType = res.headers.get("content-type") || "";
+      if(contentType.includes("application/json")){
+        const data = await res.json().catch(()=>null);
+        if(data?.result?.image){
+          const b64 = data.result.image;
+          if(b64.length > 1000){ console.log("[CLOUDFLARE OK]", model); return `data:image/png;base64,${b64}`; }
+        }
+        continue;
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if(buf.length < 1000) continue;
+      console.log("[CLOUDFLARE OK]", model);
+      return `data:image/png;base64,${buf.toString("base64")}`;
+    }catch(e){ console.log("[CLOUDFLARE ERROR]", model, e.message); continue; }
+  }
+  return null;
+}
 
 async function replicatePoll(getUrl, token){
   for(let i=0;i<20;i++){
@@ -324,11 +369,10 @@ async function fetchMediaForGemini(mediaUrl){
   }catch{ return null; }
 }
 
-// ===== DETECTION REFUS VOCAL / MEDIA - NE JAMAIS RENVOYER CES PHRASES =====
 function isRefusalVocal(text){
   if(!text) return false;
   const t = normalizeBoldUnicode(text).toLowerCase();
-  return t.includes("ne peux pas écouter") || t.includes("ne peux pas encore écouter") || t.includes("cannot listen") || t.includes("can't listen") || t.includes("je ne peux pas écouter les vocaux") || t.includes("écris-moi ton message") || t.includes("ecris-moi") || t.includes("je ne peux pas encore écouter") || t.includes("i cannot listen to voice") || t.includes("no puedo escuchar");
+  return t.includes("ne peux pas écouter") || t.includes("ne peux pas encore écouter") || t.includes("cannot listen") || t.includes("can't listen") || t.includes("je ne peux pas écouter les vocaux") || t.includes("écris-moi ton message") || t.includes("ecris-moi") || t.includes("je ne peux pas encore écouter") || t.includes("i cannot listen to voice") || t.includes("no puedo escuchar") || t.includes("tu n'as envoyé aucun") || t.includes("you didn't send") || t.includes("you have not sent");
 }
 function isRefusalMedia(text){
   if(!text) return false;
@@ -395,6 +439,19 @@ async function callGeminiImage(prompt, type, langInstruction){
   return null;
 }
 
+// ===== IMAGE EN 4 ETAPES : REPLICATE -> GEMINI -> CLOUDFLARE -> POLLINATIONS =====
+async function generateImageWithAllRelays(prompt, type, langInstruction){
+  const rep = await callReplicateImage(prompt, type);
+  if(rep) return { image: rep, source: "Replicate" };
+  const gem = await callGeminiImage(prompt, type, langInstruction);
+  if(gem) return { image: gem, source: "Nano Banana" };
+  const cf = await callCloudflareImage(prompt, type);
+  if(cf) return { image: cf, source: "Cloudflare Flux" };
+  const poll = await fetchPollinationsAsBase64(prompt, type);
+  if(poll) return { image: poll, source: "Image" };
+  return { image: null, source: null };
+}
+
 async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
@@ -414,6 +471,16 @@ async function callOMNI(messagesToSend, extra = {}) {
   const R = replies[lang.code] || replies.fr;
   const branding = getImageBranding();
 
+  // ===== FIX MEMOIRE VOCAL : NE JAMAIS DIRE "TU N'AS ENVOYE AUCUN VOCAL" =====
+  if(!hasMedia){
+    const tLow = normalizeBoldUnicode(lastText).toLowerCase();
+    const parleDeVocal = tLow.includes("vocal") || tLow.includes("voice") || tLow.includes("audio") || tLow.includes("transcris") || tLow.includes("écoute");
+    const demandeTranscriptionSansMedia = parleDeVocal && (tLow.includes("transcris") || tLow.includes("écoute") || tLow.includes("ce vocal") || tLow.includes("mon vocal") || tLow.includes("le vocal"));
+    if(demandeTranscriptionSansMedia){
+      return { reply: lang.code==="ht" ? `M pa wè vocal la la a 😅\n\nVoye l ankò, m ap koute l tout suite.` : lang.code==="en" ? `I don't see the voice message here 😅\n\nSend it again and I'll listen right away.` : lang.code==="es" ? `No veo el mensaje de voz aquí 😅\n\nEnvíamelo de nuevo y lo escucho enseguida.` : `Je ne vois pas ton vocal ici 😅\n\nRenvoie-le moi et je l'écoute tout de suite.`, imageUrl: null, model: "NEXORA OMNI V1 (vocal manquant)" };
+    }
+  }
+
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
     const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") || t.includes("recree") || t.includes("recrée") || t.includes("transforme") || t.includes("change") || t.includes("modifie") || t.includes("amélior") || t.includes("amelior") || t.includes("même") || t.includes("meme") || t.includes("pareil") || t.includes("fè l") || t.includes("ankò") || t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") || t.includes("plus nette") || t.includes("nette") || t.includes("styl") || t.includes("propre") || t.includes("clean") || t.includes("génère") || t.includes("genere") || t.includes("cree") || t.includes("crée") || t.includes("remake") || t.includes("redo") || t.includes("edit") || t.includes("retouche") || t.includes("enhance") || t.includes("improve") || t.includes("cleaner") || t.includes("better") || t.includes("sharper");
@@ -430,6 +497,8 @@ async function callOMNI(messagesToSend, extra = {}) {
         console.log("[OMNI] Edition Gemini échouée, relais Replicate:", e.message);
         const replicateEdit = await callReplicateImage(lastText, "IMAGE");
         if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate (édition relais)" };
+        const cfEdit = await callCloudflareImage(lastText, "IMAGE");
+        if(cfEdit) return { reply: R.remade, imageUrl: cfEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Cloudflare (édition relais)" };
         return { reply: lang.code==="en" ? `I tried to remake it, but it failed 😅\n\nSend it again in 1 min, I'll try again.` : lang.code==="ht" ? `M te eseye refè l, men li pa mache 😅\n\nVoye l ankò nan 1 min.` : `J'ai essayé de la refaire, mais ça n'a pas marché 😅\n\nRenvoie-la dans 1 min, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
       }
     }
@@ -481,7 +550,6 @@ async function callOMNI(messagesToSend, extra = {}) {
     const vocalContents = [{ role: "user", parts: [{ text: `Écoute ce vocal. Transcris-le, puis réponds en court, style WhatsApp, DANS LA LANGUE DU VOCAL. Si la personne demande une image / logo / poster / photo, mets isImage à true et imageType à LOGO ou POSTER ou IMAGE. Réponds UNIQUEMENT en JSON : {"transcription": "...", "isImage": false, "imageType": "", "reply": "..."}` }, mediaPart].filter(Boolean) }];
     try {
       const vocalResult = await callGeminiWithFallback(vocalContents, false, true, langInstruction);
-      // ===== FIX VOCAL : SI GEMINI DIT "JE NE PEUX PAS ECOUTER", ON BASCULE SUR WHISPER, ON NE RENVOIE PAS CE MESSAGE =====
       if(isRefusalVocal(vocalResult.reply)){
         console.log("[OMNI] Refus vocal Gemini détecté, bascule Whisper");
         throw new Error("GEMINI_REFUS_VOCAL");
@@ -498,27 +566,11 @@ async function callOMNI(messagesToSend, extra = {}) {
       const vocalBranding = getImageBranding();
       const intentFromJson = parsed.isImage ? { type: parsed.imageType || "IMAGE", isImage: true } : detectImageIntent(transcription);
       if (intentFromJson.isImage) {
-        if (intentFromJson.type === "LOGO") {
-          const replicateVocal = await callReplicateImage(transcription, "LOGO");
-          if(replicateVocal) return { reply: VR.imageGen("LOGO"), imageUrl: replicateVocal, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate (logo vocal)" };
-          const geminiVocalLogo = await callGeminiImage(transcription, "LOGO", langInstruction);
-          if(geminiVocalLogo) return { reply: VR.imageGen("LOGO"), imageUrl: geminiVocalLogo, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
-          const pollVocalLogo = await fetchPollinationsAsBase64(transcription, "LOGO");
-          return { reply: VR.imageGen("LOGO"), imageUrl: pollVocalLogo, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Image (logo vocal)" };
-        }
-        const replicateVocalImg = await callReplicateImage(transcription, intentFromJson.type);
-        if(replicateVocalImg) {
+        const gen = await generateImageWithAllRelays(transcription, intentFromJson.type, langInstruction);
+        if(gen.image){
           const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-          return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: replicateVocalImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate (vocal image)" };
+          return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: gen.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + ${gen.source} (vocal image)` };
         }
-        const geminiVocalImg = await callGeminiImage(transcription, intentFromJson.type, langInstruction);
-        if(geminiVocalImg){
-          const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-          return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: geminiVocalImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Nano Banana (vocal image)" };
-        }
-        const pollVocalImg = await fetchPollinationsAsBase64(transcription || parsed.reply, intentFromJson.type);
-        const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-        return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: pollVocalImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Image (vocal)" };
       }
       return { reply: parsed.reply || vocalResult.reply, imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
     } catch(e){
@@ -527,7 +579,6 @@ async function callOMNI(messagesToSend, extra = {}) {
         const transcription = await callReplicateTranscribe(base64ForRelay, mimeForRelay);
         if(transcription){
           if(isRefusalVocal(transcription)){
-            console.log("[OMNI] Whisper a aussi refusé, on demande de renvoyer");
             return { reply: lang.code==="ht" ? `Vocal la pa tande bien 😅\n\nVoye l ankò, pi kout.` : lang.code==="en" ? `I couldn't hear the voice clearly 😅\n\nSend it again, shorter.` : `Je n'ai pas bien entendu ton vocal 😅\n\nRenvoie-le, plus court.`, imageUrl: null, model: "NEXORA OMNI V1 + Whisper (vocal flou)" };
           }
           const vocalLang = detectUserLang(transcription);
@@ -535,15 +586,10 @@ async function callOMNI(messagesToSend, extra = {}) {
           const vocalBranding = getImageBranding();
           const intentRelay = detectImageIntent(transcription);
           if(intentRelay.isImage){
-            const repImg = await callReplicateImage(transcription, intentRelay.type);
-            if(repImg){
+            const gen2 = await generateImageWithAllRelays(transcription, intentRelay.type, langInstruction);
+            if(gen2.image){
               const heard = vocalLang.code==="ht" ? `M tande: "${transcription}"\n\n` : vocalLang.code==="en" ? `I heard: "${transcription}"\n\n` : vocalLang.code==="es" ? `Escuché: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-              return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: repImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate Whisper + Replicate Image (relais)" };
-            }
-            const gemImg = await callGeminiImage(transcription, intentRelay.type, langInstruction);
-            if(gemImg){
-              const heard = vocalLang.code==="ht" ? `M tande: "${transcription}"\n\n` : vocalLang.code==="en" ? `I heard: "${transcription}"\n\n` : vocalLang.code==="es" ? `Escuché: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-              return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: gemImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate Whisper + Nano Banana (relais)" };
+              return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: gen2.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + Whisper + ${gen2.source} (relais)` };
             }
           }
           try{
@@ -564,26 +610,14 @@ async function callOMNI(messagesToSend, extra = {}) {
 
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
-    if(intent.type === "LOGO"){
-      const replicateFirst = await callReplicateImage(lastText, "LOGO");
-      if(replicateFirst) return { reply: R.imageGen("LOGO"), imageUrl: replicateFirst, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate (logo)" };
-      const geminiLogo = await callGeminiImage(lastText, "LOGO", langInstruction);
-      if(geminiLogo) return { reply: R.imageGen("LOGO"), imageUrl: geminiLogo, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
-      const pollLogo = await fetchPollinationsAsBase64(cleanLogoText(lastText), "LOGO");
-      return { reply: R.imageGen("LOGO"), imageUrl: pollLogo, imageCaption: branding, model: "NEXORA OMNI V1 + Image (logo)" };
-    }
-    const replicateImg = await callReplicateImage(lastText, intent.type);
-    if(replicateImg) return { reply: R.imageGen(intent.type), imageUrl: replicateImg, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate" };
-    const geminiImg = await callGeminiImage(lastText, intent.type, langInstruction);
-    if(geminiImg) return { reply: R.imageGen(intent.type), imageUrl: geminiImg, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana / Imagen 4 Ultra" };
-    const pollImg = await fetchPollinationsAsBase64(lastText, intent.type);
-    return { reply: R.imageGen(intent.type), imageUrl: pollImg, imageCaption: branding, model: "NEXORA OMNI V1 + Image" };
+    const gen = await generateImageWithAllRelays(lastText, intent.type, langInstruction);
+    if(gen.image) return { reply: R.imageGen(intent.type), imageUrl: gen.image, imageCaption: branding, model: `NEXORA OMNI V1 + ${gen.source}` };
+    return { reply: R.imageGen(intent.type), imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
   }
 
   try{
     const contents = messagesToSend.map((m) => { return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }; });
     const result = await callGeminiWithFallback(contents, false, false, langInstruction);
-    // Si Gemini répond en texte "je ne peux pas écouter" alors que c'était un vocal, on ne le renvoie pas
     if(isRefusalVocal(result.reply)){
       console.log("[OMNI] Refus vocal en texte, on bloque");
       throw new Error("GEMINI_REFUS_VOCAL_TEXTE");
