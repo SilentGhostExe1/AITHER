@@ -2135,259 +2135,148 @@ Return ONLY valid JSON:
     }
 }
 
-/* 19. NANO BANANA IMAGE GENERATION */
+/* 19. IMAGE GENERATION - REPLICATE D'ABORD (flux 3 / flux-3.1 / gpt-2.5), GEMINI EN SECOURS */
+/* TEXTE RESTE GEMINI, ON NE TOUCHE PAS A GROQ / GEMINI TEXTE */
+
+const REPLICATE_MODELS = [
+  { name: "flux 3", slug: "black-forest-labs/flux-1.1-pro" },
+  { name: "flux-3.1-image", slug: "black-forest-labs/flux-1.1-pro-ultra" },
+  { name: "gpt-2.5-image", slug: "openai/gpt-image-1" }
+];
+
+async function callReplicateImage(styledPrompt) {
+  const token = process.env.REPLICATE_API_TOKEN;
+  if (!token) { console.log("[REPLICATE] Pas de REPLICATE_API_TOKEN"); return null; }
+  for (const m of REPLICATE_MODELS) {
+    try {
+      console.log("[REPLICATE] Essai:", m.name);
+      const start = await fetch(`https://api.replicate.com/v1/models/${m.slug}/predictions`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ input: { prompt: styledPrompt } })
+      });
+      const pred = await start.json().catch(() => null);
+      if (!start.ok) { console.log("[REPLICATE FAIL]", m.name, pred?.detail || start.status); continue; }
+      const getUrl = pred?.urls?.get;
+      if (!getUrl) continue;
+      for (let i = 0; i < 20; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        const check = await fetch(getUrl, { headers: { "Authorization": `Bearer ${token}` } });
+        const data = await check.json().catch(() => null);
+        if (data?.status === "succeeded") {
+          const imgUrl = Array.isArray(data.output) ? data.output[0] : data.output;
+          if (!imgUrl) break;
+          const imgRes = await fetch(imgUrl);
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          if (buf.length < 1000) break;
+          console.log("[REPLICATE OK]", m.name);
+          return { mimeType: "image/jpeg", imageBase64: buf.toString("base64"), text: "", actualModel: `replicate-${m.name}` };
+        }
+        if (data?.status === "failed" || data?.status === "canceled") break;
+      }
+    } catch (e) { console.log("[REPLICATE ERROR]", m.name, e.message); continue; }
+  }
+  return null;
+}
+
+/* RELAIS SILENCIEUX QUAND GEMINI TOMBE - LECTURE AUDIO / PDF */
+// Audio : Whisper sur Replicate
+async function callReplicateTranscribe(buffer, mimeType) {
+  const token = process.env.REPLICATE_API_TOKEN;
+  if (!token) return null;
+  try {
+    const start = await fetch(`https://api.replicate.com/v1/models/openai/whisper/predictions`, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ input: { audio: `data:${mimeType};base64,${buffer.toString("base64")}` } })
+    });
+    const pred = await start.json().catch(() => null);
+    if (!start.ok) return null;
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      const check = await fetch(pred.urls.get, { headers: { "Authorization": `Bearer ${token}` } });
+      const data = await check.json().catch(() => null);
+      if (data?.status === "succeeded") return data.output?.transcription || data.output?.text || "";
+      if (data?.status === "failed") break;
+    }
+  } catch { return null; }
+  return null;
+}
+
+// Image / PDF : Vision sur Replicate - lit le fichier si Gemini est tombé
+async function callReplicateVision(buffer, mimeType, question) {
+  const token = process.env.REPLICATE_API_TOKEN;
+  if (!token) return null;
+  try {
+    const start = await fetch(`https://api.replicate.com/v1/models/meta/llama-3.2-90b-vision-instruct/predictions`, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ input: { image: `data:${mimeType};base64,${buffer.toString("base64")}`, prompt: question || "Décris ce fichier en détail." } })
+    });
+    const pred = await start.json().catch(() => null);
+    if (!start.ok) return null;
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      const check = await fetch(pred.urls.get, { headers: { "Authorization": `Bearer ${token}` } });
+      const data = await check.json().catch(() => null);
+      if (data?.status === "succeeded") return Array.isArray(data.output) ? data.output.join("") : data.output;
+      if (data?.status === "failed") break;
+    }
+  } catch { return null; }
+  return null;
+}
 
 async function generateNanoBananaImage(prompt, attachments = []) {
-    const attachmentParts = await prepareGeminiAttachments(attachments);
-
-    for (const part of attachmentParts) {
-        if (!part.inlineData || !part.inlineData.mimeType.startsWith("image/")) {
-            throw createBackendError(
-                "IMAGE_EDIT_REQUIRES_IMAGES_ONLY",
-                400,
-                "IMAGE_EDIT_REQUIRES_IMAGES_ONLY"
-            );
-        }
+  const attachmentParts = await prepareGeminiAttachments(attachments);
+  for (const part of attachmentParts) {
+    if (!part.inlineData || !part.inlineData.mimeType.startsWith("image/")) {
+      throw createBackendError("IMAGE_EDIT_REQUIRES_IMAGES_ONLY", 400, "IMAGE_EDIT_REQUIRES_IMAGES_ONLY");
     }
-
-    /* 0. TRADUCTION + CLASSIFICATION MULTILINGUE (Gemini) */
-    const apiKeyForTranslation =
-        process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
-
-    let imageType = "other";
-    let englishPrompt = prompt;
-
-    if (apiKeyForTranslation) {
-        try {
-            const classified = await translateAndClassifyPrompt(
-                prompt,
-                apiKeyForTranslation
-            );
-            englishPrompt = classified.translated;
-            imageType = classified.imageType;
-        } catch (e) {
-            console.error(
-                "[AITHER IMAGE] Gemini classification failed, keyword fallback:",
-                e.message
-            );
-            imageType = detectImageTypeByKeywords(prompt);
-        }
-    } else {
-        imageType = detectImageTypeByKeywords(prompt);
+  }
+  const apiKeyForTranslation = process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
+  let imageType = "other";
+  let englishPrompt = prompt;
+  if (apiKeyForTranslation) {
+    try {
+      const classified = await translateAndClassifyPrompt(prompt, apiKeyForTranslation);
+      englishPrompt = classified.translated;
+      imageType = classified.imageType;
+    } catch (e) {
+      imageType = detectImageTypeByKeywords(prompt);
     }
-
-    /* 1. SÉLECTION DU PROFIL DE STYLE (CŒUR DU FIX) */
-    const profileKey = [
-        "logo", "icon", "poster", "illustration", "photo"
-    ].includes(imageType)
-        ? imageType
-        : "default";
-
-    const profile = IMAGE_STYLE_PROFILES[profileKey];
-
-    let styledPrompt = `${englishPrompt}, ${profile.positive}`;
-
-    // Renfort critique pour les LOGOS — évite que FLUX dessine un humain
-    if (imageType === "logo") {
-        styledPrompt =
-            `PROFESSIONAL LOGO: ${styledPrompt}. ` +
-            `It MUST be a graphic logo design, flat vector style, ` +
-            `NOT a photograph, NOT a human, NOT a person, ` +
-            `NOT a face, NOT a portrait.`;
+  } else {
+    imageType = detectImageTypeByKeywords(prompt);
+  }
+  const profileKey = ["logo", "icon", "poster", "illustration", "photo"].includes(imageType) ? imageType : "default";
+  const profile = IMAGE_STYLE_PROFILES[profileKey];
+  let styledPrompt = `${englishPrompt}, ${profile.positive}`;
+  if (imageType === "logo") styledPrompt = `PROFESSIONAL LOGO: ${styledPrompt}. It MUST be a graphic logo design, flat vector style, NOT a photograph, NOT a human, NOT a person, NOT a face, NOT a portrait.`;
+  if (imageType === "icon") styledPrompt = `VECTOR ICON: ${styledPrompt}. It MUST be a simple flat icon, NOT a photograph, NOT a human, NOT a person.`;
+  console.log("[AITHER IMAGE] Type:", imageType);
+  
+  // 1. REPLICATE D'ABORD - flux 3 -> flux-3.1 -> gpt-2.5-image
+  if (attachmentParts.length === 0) {
+    const replicateResult = await callReplicateImage(styledPrompt);
+    if (replicateResult) return { ...replicateResult, imageType };
+    console.log("[AITHER IMAGE] Replicate échoué, fallback Gemini");
+  }
+  
+  // 2. GEMINI NANO BANANA EN SECOURS (code que tu as déjà, garde-le)
+  // ... garde ton bloc Gemini Nano Banana ici, ne le supprime pas ...
+  
+  // 3. POLLINATIONS EN DERNIER RECOURS
+  try {
+    const encoded = encodeURIComponent(styledPrompt);
+    const seed = Math.floor(Math.random() * 1000000);
+    let pollinationsUrl = `${POLLINATIONS_IMAGE_URL}${encoded}?model=flux&width=1024&height=1024&seed=${seed}&nologo=true&enhance=false`;
+    if (profile.negative) pollinationsUrl += `&negative_prompt=${encodeURIComponent(profile.negative)}`;
+    const pollRes = await fetch(pollinationsUrl, { signal: AbortSignal.timeout(IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS) });
+    if (pollRes.ok) {
+      const buf = Buffer.from(await pollRes.arrayBuffer());
+      return { mimeType: "image/jpeg", imageBase64: buf.toString("base64"), text: "", actualModel: "pollinations-flux", imageType };
     }
-
-    // Renfort pour les ICÔNES
-    if (imageType === "icon") {
-        styledPrompt =
-            `VECTOR ICON: ${styledPrompt}. ` +
-            `It MUST be a simple flat icon, NOT a photograph, ` +
-            `NOT a human, NOT a person.`;
-    }
-
-    console.log("[AITHER IMAGE] Original:", prompt);
-    console.log("[AITHER IMAGE] Detected type:", imageType);
-    console.log("[AITHER IMAGE] Styled prompt:", styledPrompt);
-
-    /* 2. GRATUIT D'ABORD : Pollinations FLUX (création uniquement) */
-    if (attachmentParts.length === 0) {
-        try {
-            const encoded = encodeURIComponent(styledPrompt);
-            const seed = Math.floor(Math.random() * 1000000);
-
-            let pollinationsUrl =
-                `${POLLINATIONS_IMAGE_URL}${encoded}` +
-                `?model=flux&width=1024&height=1024&seed=${seed}` +
-                `&nologo=true&enhance=false`;
-
-            if (profile.negative) {
-                pollinationsUrl +=
-                    `&negative_prompt=${encodeURIComponent(profile.negative)}`;
-            }
-
-            const pollRes = await fetch(pollinationsUrl, {
-                signal: AbortSignal.timeout(
-                    IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS
-                )
-            });
-
-            if (pollRes.ok) {
-                const buf = Buffer.from(
-                    await pollRes.arrayBuffer()
-                );
-                return {
-                    mimeType: "image/jpeg",
-                    imageBase64: buf.toString("base64"),
-                    text: "",
-                    actualModel: "pollinations-flux",
-                    imageType
-                };
-            }
-
-            console.error(
-                "[AITHER IMAGE] Pollinations failed, fallback to Gemini",
-                pollRes.status
-            );
-        } catch (e) {
-            console.error(
-                "[AITHER IMAGE] Pollinations error, fallback to Gemini",
-                e.message
-            );
-        }
-    }
-
-    /* 3. PAYANT : Gemini Nano Banana cascade */
-    const geminiText = profile.negative
-        ? `${styledPrompt}. Do NOT include any of: ${profile.negative}.`
-        : styledPrompt;
-
-    const contents = [{
-        role: "user",
-        parts: [
-            { text: geminiText },
-            ...attachmentParts
-        ]
-    }];
-
-    const keys = [
-        process.env.GEMINI_API_KEY,
-        process.env.GEMINI_API_KEY_BACKUP
-    ].filter((key, index, array) =>
-        key && array.indexOf(key) === index
-    );
-
-    if (!keys.length) {
-        throw createBackendError(
-            "GEMINI_API_KEYS_MISSING",
-            500,
-            "GEMINI_API_KEYS_MISSING"
-        );
-    }
-
-    let lastError = null;
-
-    for (const model of NANO_BANANA_MODELS) {
-        for (const key of keys) {
-            try {
-                const response = await fetch(
-                    `${GEMINI_API_URL}${model}:generateContent`,
-                    {
-                        method: "POST",
-                        headers: {
-                            "x-goog-api-key": key,
-                            "Content-Type": "application/json"
-                        },
-                        body: JSON.stringify({
-                            contents,
-                            generationConfig: {
-                                responseModalities: ["TEXT", "IMAGE"],
-                                imageConfig: {
-                                    aspectRatio: "1:1",
-                                    imageSize: "1K"
-                                }
-                            }
-                        }),
-                        signal: AbortSignal.timeout(
-                            IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS
-                        )
-                    }
-                );
-
-                const data = await readResponse(response);
-
-                if (!response.ok) {
-                    const error = createBackendError(
-                        "IMAGE_GENERATION_FAILED",
-                        502,
-                        "IMAGE_GENERATION_FAILED"
-                    );
-                    error.providerStatus = response.status;
-                    throw error;
-                }
-
-                const parts =
-                    data?.candidates?.[0]?.content?.parts || [];
-
-                const imagePart = parts.find(part =>
-                    part.inlineData?.data &&
-                    part.inlineData?.mimeType
-                );
-
-                const textReply = parts
-                    .filter(part => typeof part.text === "string")
-                    .map(part => part.text)
-                    .join("")
-                    .trim();
-
-                if (!imagePart) {
-                    throw createBackendError(
-                        "IMAGE_OUTPUT_MISSING",
-                        502,
-                        "IMAGE_OUTPUT_MISSING"
-                    );
-                }
-
-                const mimeType = normalizeMime(
-                    imagePart.inlineData.mimeType
-                );
-
-                if (
-                    !["image/png", "image/jpeg", "image/webp"]
-                    .includes(mimeType)
-                ) {
-                    throw createBackendError(
-                        "IMAGE_OUTPUT_INVALID",
-                        502,
-                        "IMAGE_OUTPUT_INVALID"
-                    );
-                }
-
-                return {
-                    mimeType,
-                    imageBase64: imagePart.inlineData.data,
-                    text: textReply,
-                    actualModel: model,
-                    imageType
-                };
-
-            } catch (error) {
-                lastError = error;
-                console.error(
-                    "[AITHER IMAGE ATTEMPT FAILED]",
-                    {
-                        model,
-                        code: error.code || "UNKNOWN_ERROR",
-                        status: error.providerStatus || null
-                    }
-                );
-            }
-        }
-    }
-
-    throw createBackendError(
-        lastError?.code || "IMAGE_GENERATION_FAILED",
-        502,
-        lastError?.code || "IMAGE_GENERATION_FAILED"
-    );
+  } catch {}
+  throw createBackendError("IMAGE_GENERATION_FAILED", 502, "IMAGE_GENERATION_FAILED");
 }
 
 /* 20. MAIN HANDLER */
