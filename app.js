@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — NEXORA ONE / NEXORA OMNI V1
    Application Engine
-   Version 1.9.1
+   Version 1.9.2
 
    Supabase Authentication
    Multi-Model Integration
@@ -14,6 +14,7 @@
    Settings & Subscription Integration
    UI Compatibility & Request Protection
    Home Screen On Launch & Per-Conversation Replies (1.9.1)
+   FIX 1.9.2 — auto-image from chat response is now rendered
 ===================================================== */
 
 "use strict";
@@ -45,8 +46,6 @@ const AITHER = window.AITHER = Object.assign(
         maxAttachmentSize: 10 * 1024 * 1024,
         maxAttachments: 5,
 
-        // Retour automatique à l'accueil si l'app est restée
-        // en arrière-plan plus longtemps que cette durée.
         homeAfterBackgroundMs: 2 * 60 * 1000,
 
         isLoading: false,
@@ -74,8 +73,6 @@ let recognition = null;
 let toastTimeout = null;
 let hiddenAt = null;
 
-// Conversations dont la réponse de l'IA est en cours de génération
-// (identifiant de la conversation -> nom du modèle qui répond).
 const pendingConversations = new Map();
 
 
@@ -363,7 +360,16 @@ function syncModelCapabilities() {
 
 
 /* =====================================================
-   5. IMAGE GENERATION DETECTION
+   5. IMAGE GENERATION DETECTION (locale, multilingue)
+   =====================================================
+   Détection LOCALE rapide — évite un aller-retour serveur
+   inutile quand la demande d'image est évidente.
+
+   Le backend (Gemini) fait la détection DEFINITIVE pour les
+   cas ambigus ou les langues exotiques (créole, arabe, etc.).
+   Si cette fonction retourne false, la demande part en chat
+   normal → le backend peut quand même détecter et renvoyer
+   une image (voir requestAIResponse + sendMessage).
 ===================================================== */
 
 function isImageGenerationRequest(prompt) {
@@ -373,20 +379,19 @@ function isImageGenerationRequest(prompt) {
 
     if (!text) return false;
 
-    // Actions explicites de création visuelle.
+    // Actions visuelles explicites (dessine, draw, dessiner...)
     const directVisualAction =
-        /\b(dessine|dessiner|dessinez|draw|drawing|illustrer|illustre|illustrate|painting|peins|peindre)\b/i;
+        /\b(dessine|dessiner|dessinez|dessin|draw|drawing|illustrer|illustre|illustrate|peins|peindre|painting|paint)\b/i;
 
-    // Actions de création nécessitant un sujet visuel.
+    // Actions de création (verbes)
     const creationAction =
-        /\b(génère|générer|génération|crée|créer|création|fabrique|produis|produire|generate|generating|create|creating|make|making|fais|faire|réalise|réaliser|conçois|concevoir)\b/i;
+        /\b(génère|générer|génération|génère[- ]moi|crée|créer|création|fabrique|produis|produire|generate|generating|create|creating|make|making|fais|faire|fais[- ]moi|réalise|réaliser|conçois|concevoir|haz|hazme|hacer|crea|crear|fè|fe|fè[- ]m|fèm|ban|afl|shoot|show me|give me)\b/i;
 
-    // Éléments visuels concernés.
+    // Sujets visuels (dans plusieurs langues)
     const visualSubject =
-        /\b(image|images|illustration|illustrations|visuel|visuels|photo|photos|picture|pictures|artwork|dessin|dessins|logo|logos|icône|icônes|icon|icons|avatar|avatars|affiche|affiches|poster|posters|bannière|bannières|banner|banners|fond d'écran|wallpaper|portrait|portraits)\b/i;
+        /\b(image|images|imaj|illustration|illustrations|ilustración|visuel|visuels|photo|photos|foto|fotos|picture|pictures|artwork|dessin|dessins|dibujo|dibujos|logo|logos|logotipo|icône|icônes|icon|icons|icono|avatar|avatars|affiche|affiches|poster|posters|cartel|bannière|bannières|banner|banners|baner|fond d'écran|wallpaper|portrait|portraits|retrato|dessin|drawing|shar|shè|senbòl|senbol|شعار|صورة|تصميم|منشور|شعار|رسالة|标识|标志|徽标|标志|图像|图标|海报|插画)\b/i;
 
-    // Une demande de dessin ou d'illustration est explicite
-    // même si le mot "image" n'est pas présent.
+    // Une demande explicite de dessin/illustration suffit
     if (directVisualAction.test(text)) {
         return true;
     }
@@ -594,7 +599,6 @@ function openConversation(id) {
         });
     }
 
-    // L'indicateur « réfléchit » suit la conversation affichée.
     refreshLoadingState();
 
     renderHistory();
@@ -968,8 +972,6 @@ function showWelcomeScreen(focusInput = true) {
 
     renderAttachments();
 
-    // Aucune conversation n'est ouverte : plus d'indicateur
-    // et le bouton d'envoi n'est plus bloqué.
     refreshLoadingState();
 
     renderHistory();
@@ -1126,10 +1128,27 @@ function renderGeneratedImage(wrapper, imageData) {
     image.style.borderRadius = "14px";
     image.style.objectFit = "contain";
     image.style.marginTop = "12px";
+    image.style.cursor = "zoom-in";
 
     image.addEventListener("error", () => {
         container.remove();
         showToast("Impossible d'afficher l'image générée.");
+    });
+
+    // Clic : ouvre l'image en grand
+    image.addEventListener("click", () => {
+        const viewer = window.open("", "_blank");
+        if (!viewer) return;
+        viewer.document.write(
+            '<title>AITHER — Image générée</title>' +
+            '<body style="margin:0;background:#0a0a12;' +
+            'display:flex;align-items:center;justify-content:center;' +
+            'min-height:100vh">' +
+            '<img src="' + imageData + '" ' +
+            'style="max-width:100%;max-height:100vh">' +
+            '</body>'
+        );
+        viewer.document.close();
     });
 
     container.appendChild(image);
@@ -1318,11 +1337,6 @@ function renderMessage(message, animate = true) {
    18. ADD MESSAGE
 ===================================================== */
 
-// Ajoute un message à une conversation précise (même si
-// l'utilisateur a ouvert une autre conversation entre-temps).
-// Le message n'est affiché que si cette conversation est
-// celle qui est actuellement à l'écran.
-
 function addMessageTo(
     conversation,
     role,
@@ -1413,10 +1427,6 @@ function scrollToBottom() {
     });
 }
 
-
-// L'indicateur « réfléchit » et le bouton d'envoi dépendent de la
-// conversation affichée : une réponse en cours dans une autre
-// conversation ne bloque pas celle-ci.
 
 function refreshLoadingState() {
     const pendingModelName = activeConversation
@@ -1763,9 +1773,49 @@ async function requestAIResponse(
         );
     }
 
+    /* =====================================================
+       FIX 1.9.2 — IMAGE AUTO-GÉNÉRÉE PAR LE BACKEND
+       =====================================================
+       Le backend détecte lui-même les demandes d'image
+       (via Gemini) et peut renvoyer un champ `image` dans
+       la réponse chat normal — même si app.js n'a pas su
+       classer la demande comme "génération d'image".
+
+       Sans ceci, l'image est générée côté serveur mais
+       perdue ici → l'utilisateur voit juste "Voici ton
+       logo…" sans image.
+    ===================================================== */
+
+    const image = data.image || {};
+    let imageDataUrl = null;
+
+    if (typeof image.dataUrl === "string") {
+        imageDataUrl = image.dataUrl;
+    } else if (
+        typeof image.base64 === "string" &&
+        typeof image.mimeType === "string"
+    ) {
+        imageDataUrl =
+            "data:" + image.mimeType + ";base64," + image.base64;
+    }
+
+    const hasValidImage =
+        typeof imageDataUrl === "string" &&
+        /^data:image\/(png|jpeg|webp);base64,/i.test(imageDataUrl);
+
+    if (hasValidImage) {
+        console.log(
+            "[AITHER IMAGE] Image reçue depuis le backend (auto) :",
+            data.imageType || "unknown",
+            data.imageModel || "unknown"
+        );
+    }
+
     return {
         reply: reply.trim(),
-        groundingMetadata: data.groundingMetadata || null
+        groundingMetadata: data.groundingMetadata || null,
+        imageDataUrl: hasValidImage ? imageDataUrl : null,
+        imageType: data.imageType || null
     };
 }
 
@@ -1794,14 +1844,6 @@ async function requestAIImage(
     }
 
     const accessToken = await getAuthenticatedAccessToken();
-
-    /*
-       Le backend accepte les pièces jointes d'image
-       pour les demandes de modification d'image.
-
-       Les autres types de fichiers ne sont pas transmis
-       à l'action de génération.
-    */
 
     const imageAttachments = Array.isArray(uploadedAttachments)
         ? uploadedAttachments.filter(file =>
@@ -1888,9 +1930,6 @@ async function requestAIImage(
    25. SEND MESSAGE
 ===================================================== */
 
-// Retire les fichiers du champ de saisie une fois qu'ils sont
-// envoyés, sans effacer une nouvelle sélection faite entre-temps.
-
 function consumeSentAttachments(sentFiles) {
     const sameFiles =
         AITHER.attachments.length === sentFiles.length &&
@@ -1948,14 +1987,6 @@ async function sendMessage() {
         return;
     }
 
-    /*
-       Une demande explicite de génération d'image
-       nécessite NEXORA OMNI V1.
-
-       On ne laisse pas NEXORA ONE prétendre générer
-       une image qu'il ne peut pas produire lui-même.
-    */
-
     const imageGenerationRequested =
         isImageGenerationRequest(text);
 
@@ -1973,9 +2004,6 @@ async function sendMessage() {
         createConversation();
     }
 
-    // La conversation qui pose la question : c'est elle qui doit
-    // recevoir la réponse, même si l'utilisateur en ouvre une autre
-    // pendant que l'IA répond.
     const conversation = activeConversation;
 
     safeClassToggle(DOM.welcomeScreen, "hidden", true);
@@ -2013,8 +2041,6 @@ async function sendMessage() {
             }
         );
 
-        // Le message et ses fichiers sont partis : on vide le champ
-        // de saisie (seulement si on est toujours dans cette conversation).
         if (activeConversation?.id === conversation.id) {
             DOM.promptInput.value = "";
             DOM.promptInput.style.height = "auto";
@@ -2022,13 +2048,9 @@ async function sendMessage() {
 
         consumeSentAttachments(selectedFiles);
 
-        /*
-           BRANCHE IMAGE :
-           OMNI + demande explicite de génération
-           -> action generate-image
-           -> Nano Banana côté backend
-           -> image affichée dans le message assistant.
-        */
+        /* =====================================================
+           BRANCHE A — Détection LOCALE réussie → route image explicite
+        ===================================================== */
 
         if (imageGenerationRequested) {
             showToast("NEXORA OMNI prépare votre image...");
@@ -2039,7 +2061,6 @@ async function sendMessage() {
                 uploadedAttachments
             );
 
-            // La conversation a pu être supprimée pendant l'attente.
             if (!getConversationById(conversation.id)) return;
 
             addMessageTo(
@@ -2054,10 +2075,15 @@ async function sendMessage() {
             );
 
         } else {
-            /*
-               BRANCHE CHAT CLASSIQUE :
-               comportement normal de ONE et OMNI.
-            */
+
+            /* =====================================================
+               BRANCHE B — Chat normal
+               =====================================================
+               FIX 1.9.2 : le backend peut quand même détecter
+               une demande d'image (Gemini) et renvoyer un champ
+               `image` dans la réponse chat. On récupère
+               `imageDataUrl` et on l'affiche.
+            ===================================================== */
 
             const result = await requestAIResponse(
                 conversation,
@@ -2065,7 +2091,6 @@ async function sendMessage() {
                 uploadedAttachments
             );
 
-            // La conversation a pu être supprimée pendant l'attente.
             if (!getConversationById(conversation.id)) return;
 
             const sources = normalizeGroundingSources(
@@ -2077,16 +2102,21 @@ async function sendMessage() {
                 "assistant",
                 result.reply,
                 selectedModelId,
-                { sources }
+                {
+                    sources,
+                    imageDataUrl: result.imageDataUrl || undefined
+                }
             );
+
+            if (result.imageDataUrl) {
+                showToast("Image générée par NEXORA OMNI V1.");
+            }
 
             if (sources.length > 0) {
                 console.log("[AITHER WEB SEARCH SOURCES]", sources);
             }
         }
 
-        // La réponse est arrivée pendant que l'utilisateur
-        // était dans une autre conversation : on le prévient.
         if (activeConversation?.id !== conversation.id) {
             showToast(
                 "Nouvelle réponse dans « " +
@@ -2651,9 +2681,6 @@ function initializeHistorySearch() {
    37. RESTORE LAST CONVERSATION
 ===================================================== */
 
-// Cette fonction n'est plus appelée au démarrage : l'application
-// s'ouvre maintenant toujours sur l'accueil (voir section 41).
-
 function restoreLastConversation() {
     let savedId = null;
 
@@ -2676,12 +2703,6 @@ function restoreLastConversation() {
 /* =====================================================
    37B. RETURN TO WELCOME SCREEN AFTER BACKGROUND
 ===================================================== */
-
-// Chrome garde parfois l'application en mémoire sans la recharger.
-// Si elle est restée en arrière-plan plus longtemps que
-// AITHER.homeAfterBackgroundMs, on revient à l'accueil.
-// On ne le fait pas si une réponse est en cours, ou si
-// l'utilisateur a un message ou des fichiers en préparation.
 
 function initializeBackgroundReturn() {
     document.addEventListener("visibilitychange", () => {
@@ -2842,8 +2863,6 @@ async function startAppForSession(session) {
         initializeInterfaceListeners();
         syncModelCapabilities();
 
-        // L'application s'ouvre toujours sur l'accueil,
-        // jamais sur la dernière conversation.
         showWelcomeScreen(false);
 
         appInitializedForUserId = user.id;
