@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — NEXORA ONE + NEXORA OMNI V1
    Secure AI Chat Backend
-   Version 4.1.0
+   Version 3.9.0
 
    Supabase Authentication + Conversation Storage
    Supabase Private Storage Attachments
@@ -11,9 +11,8 @@
    Gemini key backup + model fallback
    Google Search Grounding
    Model-generated dynamic welcome
-   Replicate Image Generation (flux 3 / flux-3.1-image / gpt-2.5-image)
+   Nano Banana multi-model image generation and editing
    Multilingual image intent classification (logo/icon/poster/photo)
-   Auto image intent detection on standard chat
 
    AITHER Intelligence — Shared Model Identity
    Private prompts embedded in this file
@@ -21,23 +20,12 @@
 
 "use strict";
 
-/* =====================================================
-   FIX VERCEL : la génération d'image peut prendre 55 s.
-===================================================== */
-export const config = { maxDuration: 60 };
-
 /* 1. CONFIGURATION */
 
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/";
-
-/* ===== REPLICATE — IMAGES UNIQUEMENT, TEXTE RESTE GEMINI ===== */
-const REPLICATE_API_URL = "https://api.replicate.com/v1/models/";
-const REPLICATE_MODELS = [
-    { name: "flux 3", slug: "black-forest-labs/flux-1.1-pro" },
-    { name: "flux-3.1-image", slug: "black-forest-labs/flux-1.1-pro-ultra" },
-    { name: "gpt-2.5-image", slug: "openai/gpt-image-1" }
-];
+const POLLINATIONS_IMAGE_URL =
+"https://image.pollinations.ai/prompt/";
 
 const MAX_MESSAGES = 30;
 const MAX_MESSAGE_LENGTH = 20000;
@@ -67,7 +55,7 @@ const IMAGE_GENERATION_TIMEOUT_MS = Math.min(
     55000
 );
 
-/* Maximum time allowed for one image-model attempt (Replicate). */
+/* Maximum time allowed for one image-model attempt. */
 const IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS = Math.min(
     Number(process.env.IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS) || 18000,
     20000
@@ -106,6 +94,23 @@ const AITHER_MODELS = {
 const GEMINI_TEXT_FALLBACKS = [
     "gemini-3.6-flash",
     "gemini-3.5-flash-lite"
+];
+
+/*
+ * NANO BANANA IMAGE MODEL CASCADE
+ *
+ * 1. Gemini 2.5 Flash Image — Nano Banana (rapide et stable)
+ * 2. Gemini 3 Pro Image — Nano Banana Pro (max qualité)
+ * 3. Gemini 2.0 Flash Preview Image — fallback ancien
+ *
+ * Le modèle suivant est tenté seulement si le précédent échoue.
+ * La clé API de secours est aussi supportée.
+ */
+
+const NANO_BANANA_MODELS = [
+    "gemini-2.5-flash-image",
+    "gemini-3-pro-image-preview",
+    "gemini-2.0-flash-preview-image-generation"
 ];
 
 /* 3. ATTACHMENT TYPES */
@@ -158,6 +163,22 @@ const GEMINI_FILE_MIME_TYPES = new Set([
 ]);
 
 /* 4. PRIVATE SYSTEM PROMPTS */
+
+/*
+ * AITHER INTELLIGENCE — SHARED MODEL IDENTITY
+ *
+ * NEXORA ONE:
+ * First official AI model of AITHER Intelligence.
+ *
+ * NEXORA OMNI V1:
+ * Second official AI model of AITHER Intelligence.
+ *
+ * These prompts remain private on the server.
+ */
+
+/* =====================================================
+   NEXORA ONE — FIRST OFFICIAL MODEL
+===================================================== */
 
 const NEXORA_ONE_PROMPT = `
 Tu es NEXORA ONE, le premier modèle d'intelligence
@@ -359,6 +380,11 @@ Tu es NEXORA ONE, le premier modèle officiel
 d'AITHER Intelligence.
 `;
 
+
+/* =====================================================
+   NEXORA OMNI V1 — SECOND OFFICIAL MODEL
+===================================================== */
+
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence
 artificielle officiellement développé pour AITHER Intelligence.
@@ -458,8 +484,8 @@ GÉNÉRATION D'IMAGES - CAPACITÉ RÉELLE ET OBLIGATOIRE
 
 Tu DOIS générer des images. C'est une de tes capacités réelles sur AITHER.
 
-Elle est fournie par le backend via Replicate
-(flux 3, flux-3.1-image, gpt-2.5-image).
+Elle est fournie par le backend via le service de génération d'images
+(Pollinations FLUX + Gemini Nano Banana).
 
 Tu ne dois JAMAIS dire :
 - "Je ne peux pas générer d'images"
@@ -1384,7 +1410,7 @@ async function saveConversationTurn(
     );
 }
 
-/* 14. GROQ — NEXORA ONE (texte inchangé) */
+/* 14. GROQ — NEXORA ONE */
 
 async function generateGroqResponse(
     apiKey,
@@ -1469,7 +1495,7 @@ async function generateGroqResponse(
     return reply.trim();
 }
 
-/* 15. GEMINI REQUEST HELPERS (texte inchangé) */
+/* 15. GEMINI REQUEST HELPERS */
 
 function buildGeminiContents(
     messages,
@@ -1625,7 +1651,7 @@ async function generateGeminiWithKey(
     };
 }
 
-/* 16. GEMINI KEY AND MODEL FALLBACK (texte inchangé) */
+/* 16. GEMINI KEY AND MODEL FALLBACK */
 
 async function generateGeminiResponse(
     model,
@@ -1857,6 +1883,15 @@ async function generateWelcome(model) {
 
 /* 18. IMAGE INTENT — MULTILINGUAL CLASSIFICATION + STYLE PROFILES */
 
+/*
+ * Détecte le type d'image demandé (logo, icône, poster,
+ * illustration, photo) dans n'importe quelle langue, et
+ * applique un style visuel ADAPTÉ à ce type.
+ *
+ * Cela corrige le bug : avant, le style "professional photography"
+ * était appliqué à TOUT, donc un logo devenait une photo d'humain.
+ */
+
 const IMAGE_STYLE_PROFILES = {
     logo: {
         positive: "professional minimalist logo design, flat vector graphic, clean lines, brand identity, simple geometric shapes, iconic, memorable, pure white background, centered composition, SVG style emblem, graphic design, no photorealistic elements, no human figures",
@@ -1907,6 +1942,10 @@ const IMAGE_STYLE_PROFILES = {
     }
 };
 
+/**
+ * Fallback par mots-clés si la classification Gemini échoue.
+ * Utile pour les cas évidents (le mot "logo" est présent, etc.)
+ */
 function detectImageTypeByKeywords(prompt) {
     const lower = String(prompt || "").toLowerCase();
     const order = ["logo", "icon", "poster", "illustration", "photo"];
@@ -1918,6 +1957,11 @@ function detectImageTypeByKeywords(prompt) {
     return "default";
 }
 
+/**
+ * Traduit + classifie le prompt en UN SEUL appel Gemini.
+ * Comprend TOUTES les langues (créole, arabe, chinois, swahili, etc.)
+ * et renvoie { imageType, translated }.
+ */
 async function translateAndClassifyPrompt(prompt, apiKey) {
     const response = await fetch(
         `${GEMINI_API_URL}gemini-2.0-flash:generateContent`,
@@ -1995,274 +2039,9 @@ Return ONLY valid JSON, no markdown, no explanation:
     };
 }
 
-/* =====================================================
-   DÉTECTION AUTO D'INTENTION IMAGE (chat)
-===================================================== */
-async function isImageGenerationRequest(text) {
-    const empty = { isImageRequest: false, imageType: "other", imagePrompt: "" };
+/* 19. NANO BANANA IMAGE GENERATION */
 
-    if (!text || text.trim().length < 3) return empty;
-
-    const apiKey =
-        process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
-
-    if (!apiKey) return empty;
-
-    const safe = String(text).slice(0, 800);
-
-    try {
-        const res = await fetch(
-            `${GEMINI_API_URL}gemini-2.0-flash:generateContent`,
-            {
-                method: "POST",
-                headers: {
-                    "x-goog-api-key": apiKey,
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    contents: [{
-                        role: "user",
-                        parts: [{
-                            text: `Detect if the user wants to GENERATE/CREATE a NEW image.
-
-The user message can be in ANY language (French, English, Spanish, Haitian Creole, Arabic, Chinese, etc.).
-
-User message:
-"""${safe}"""
-
-Rules:
-- isImageRequest = true ONLY if user asks to CREATE / GENERATE / DRAW / MAKE a visual (logo, icon, poster, illustration, photo, banner, thumbnail, drawing).
-- isImageRequest = false if user only ASKS ABOUT images, DESCRIBES an existing image, ANALYZES an attached image, or wants text/code/document.
-- imageType: "logo" | "icon" | "poster" | "illustration" | "photo" | "other"
-- imagePrompt: a refined self-contained ENGLISH description of the image to generate, keeping ALL user details (colors, subject, style, text on logo, brand name...).
-
-Return ONLY valid JSON:
-{"isImageRequest":true|false,"imageType":"...","imagePrompt":"<english description>"}`
-                        }]
-                    }],
-                    generationConfig: {
-                        responseMimeType: "application/json",
-                        maxOutputTokens: 250
-                    }
-                }),
-                signal: AbortSignal.timeout(4500)
-            }
-        );
-
-        if (!res.ok) {
-            console.error("[AITHER INTENT] HTTP", res.status);
-            return empty;
-        }
-
-        const data = await res.json();
-        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (!raw) return empty;
-
-        let parsed;
-        try { parsed = JSON.parse(raw); } catch { return empty; }
-
-        const isImageRequest = parsed.isImageRequest === true;
-        const imageType = ["logo", "icon", "poster", "illustration", "photo", "other"]
-            .includes(parsed.imageType) ? parsed.imageType : "other";
-        const imagePrompt = typeof parsed.imagePrompt === "string"
-            ? parsed.imagePrompt.trim().slice(0, 1500)
-            : "";
-
-        return {
-            isImageRequest: isImageRequest && imagePrompt.length > 3,
-            imageType,
-            imagePrompt
-        };
-
-    } catch (e) {
-        console.error("[AITHER INTENT] Error:", e.message);
-        return empty;
-    }
-}
-
-/* =====================================================
-   19. REPLICATE — GÉNÉRATION & ÉDITION D'IMAGES
-   =====================================================
-   Modèles utilisés (cascade) :
-     1. flux 3            → black-forest-labs/flux-1.1-pro
-     2. flux-3.1-image    → black-forest-labs/flux-1.1-pro-ultra
-     3. gpt-2.5-image     → openai/gpt-image-1
-
-   Le texte, la classification et la traduction restent sur Gemini.
-   Seule la génération/édition visuelle passe par Replicate.
-===================================================== */
-
-/**
- * Construit l'input Replicate adapté au modèle.
- * - flux-1.1-pro / flux-1.1-pro-ultra : prompt + aspect_ratio + output_format (+ image_prompt pour édition)
- * - gpt-image-1 : prompt + size + quality + output_format (+ input_images pour édition)
- */
-function buildReplicateInput(model, prompt, imageDataUrls = []) {
-    const input = { prompt };
-
-    if (model.slug.startsWith("black-forest-labs/flux")) {
-        input.aspect_ratio = "1:1";
-        input.output_format = "png";
-        input.output_quality = 90;
-
-        if (imageDataUrls.length > 0) {
-            input.image_prompt = imageDataUrls[0];
-            input.prompt_strength = 0.85;
-        }
-    } else if (model.slug.startsWith("openai/gpt-image")) {
-        input.size = "1024x1024";
-        input.quality = "high";
-        input.output_format = "png";
-
-        if (imageDataUrls.length > 0) {
-            input.input_images = imageDataUrls;
-        }
-    }
-
-    return input;
-}
-
-/**
- * Polling d'une prédiction Replicate jusqu'à succès/échec/timeout.
- */
-async function pollReplicatePrediction(getUrl, maxWaitMs, token) {
-    const start = Date.now();
-
-    while (Date.now() - start < maxWaitMs) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
-        try {
-            const res = await fetch(getUrl, {
-                headers: { "Authorization": `Token ${token}` },
-                signal: AbortSignal.timeout(5000)
-            });
-
-            if (!res.ok) continue;
-
-            const data = await res.json();
-
-            if (
-                data.status === "succeeded" ||
-                data.status === "failed" ||
-                data.status === "canceled"
-            ) {
-                return data;
-            }
-        } catch {
-            // réseau temporairement indisponible — on réessaie
-        }
-    }
-
-    throw new Error("Replicate polling timeout");
-}
-
-/**
- * Appelle UN modèle Replicate et retourne l'image en base64.
- */
-async function callReplicateModel(model, prompt, imageDataUrls = []) {
-    const token = process.env.REPLICATE_API_TOKEN;
-
-    if (!token) {
-        throw new Error("REPLICATE_API_TOKEN missing");
-    }
-
-    const input = buildReplicateInput(model, prompt, imageDataUrls);
-
-    // 1. Créer la prédiction
-    let createRes;
-
-    try {
-        createRes = await fetch(
-            `${REPLICATE_API_URL}${model.slug}/predictions`,
-            {
-                method: "POST",
-                headers: {
-                    "Authorization": `Token ${token}`,
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ input }),
-                signal: AbortSignal.timeout(10000)
-            }
-        );
-    } catch (e) {
-        throw new Error(`Replicate create network error: ${e.message}`);
-    }
-
-    if (!createRes.ok) {
-        const errText = await createRes.text().catch(() => "");
-        throw new Error(
-            `Replicate create HTTP ${createRes.status}: ${errText.slice(0, 200)}`
-        );
-    }
-
-    let data = await createRes.json();
-
-    // 2. Poller si nécessaire
-    if (
-        data.status !== "succeeded" &&
-        data.status !== "failed" &&
-        data.status !== "canceled"
-    ) {
-        const remainingMs =
-            IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS - 2000;
-
-        data = await pollReplicatePrediction(
-            data.urls.get,
-            Math.max(remainingMs, 5000),
-            token
-        );
-    }
-
-    if (data.status !== "succeeded") {
-        throw new Error(
-            `Replicate ${model.name} status=${data.status} error=${data.error || "unknown"}`
-        );
-    }
-
-    // 3. Extraire l'URL de l'image
-    let imageUrl = data.output;
-
-    if (Array.isArray(imageUrl)) {
-        imageUrl = imageUrl[0];
-    }
-
-    if (typeof imageUrl !== "string" || !imageUrl.startsWith("http")) {
-        throw new Error(`Replicate ${model.name} returned no image URL`);
-    }
-
-    // 4. Télécharger l'image et convertir en base64
-    const imgRes = await fetch(imageUrl, {
-        signal: AbortSignal.timeout(15000)
-    });
-
-    if (!imgRes.ok) {
-        throw new Error(`Image download HTTP ${imgRes.status}`);
-    }
-
-    const mimeType = normalizeMime(
-        imgRes.headers.get("content-type") || "image/png"
-    );
-
-    const buffer = Buffer.from(await imgRes.arrayBuffer());
-
-    if (!buffer.length) {
-        throw new Error("Downloaded image is empty");
-    }
-
-    return {
-        mimeType: ["image/png", "image/jpeg", "image/webp"].includes(mimeType)
-            ? mimeType
-            : "image/png",
-        imageBase64: buffer.toString("base64"),
-        actualModel: model.name
-    };
-}
-
-/**
- * Fonction principale : génère ou édite une image via Replicate.
- * Signature et retour identiques à l'ancienne generateNanoBananaImage.
- */
-async function generateReplicateImage(prompt, attachments = []) {
+async function generateNanoBananaImage(prompt, attachments = []) {
     const attachmentParts = await prepareGeminiAttachments(attachments);
 
     for (const part of attachmentParts) {
@@ -2275,7 +2054,7 @@ async function generateReplicateImage(prompt, attachments = []) {
         }
     }
 
-    /* 0. Traduction + classification (Gemini — inchangé) */
+    /* 0. TRADUCTION + CLASSIFICATION MULTILINGUE (Gemini) */
     const apiKeyForTranslation =
         process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_BACKUP;
 
@@ -2301,7 +2080,7 @@ async function generateReplicateImage(prompt, attachments = []) {
         imageType = detectImageTypeByKeywords(prompt);
     }
 
-    /* 1. Style adapté au type */
+    /* 1. SÉLECTION DU PROFIL DE STYLE (CŒUR DU FIX) */
     const profileKey = [
         "logo", "icon", "poster", "illustration", "photo"
     ].includes(imageType)
@@ -2312,6 +2091,7 @@ async function generateReplicateImage(prompt, attachments = []) {
 
     let styledPrompt = `${englishPrompt}, ${profile.positive}`;
 
+    // Renfort critique pour les LOGOS — évite que FLUX dessine un humain
     if (imageType === "logo") {
         styledPrompt =
             `PROFESSIONAL LOGO: ${styledPrompt}. ` +
@@ -2320,6 +2100,7 @@ async function generateReplicateImage(prompt, attachments = []) {
             `NOT a face, NOT a portrait.`;
     }
 
+    // Renfort pour les ICÔNES
     if (imageType === "icon") {
         styledPrompt =
             `VECTOR ICON: ${styledPrompt}. ` +
@@ -2327,64 +2108,189 @@ async function generateReplicateImage(prompt, attachments = []) {
             `NOT a human, NOT a person.`;
     }
 
-    // Negative prompt intégré au prompt (Replicate n'a pas de champ dédié)
-    if (profile.negative) {
-        styledPrompt += ` Do NOT include: ${profile.negative}.`;
-    }
-
     console.log("[AITHER IMAGE] Original:", prompt);
     console.log("[AITHER IMAGE] Detected type:", imageType);
     console.log("[AITHER IMAGE] Styled prompt:", styledPrompt);
 
-    /* 2. Convertir les pièces jointes en data URLs (édition) */
-    const imageDataUrls = attachmentParts
-        .filter(p => p.inlineData)
-        .map(p => `data:${p.inlineData.mimeType};base64,${p.inlineData.data}`);
+    /* 2. GRATUIT D'ABORD : Pollinations FLUX (création uniquement) */
+    if (attachmentParts.length === 0) {
+        try {
+            const encoded = encodeURIComponent(styledPrompt);
+            const seed = Math.floor(Math.random() * 1000000);
 
-    /* 3. Cascade Replicate */
-    if (!process.env.REPLICATE_API_TOKEN) {
+            let pollinationsUrl =
+                `${POLLINATIONS_IMAGE_URL}${encoded}` +
+                `?model=flux&width=1024&height=1024&seed=${seed}` +
+                `&nologo=true&enhance=false`;
+
+            if (profile.negative) {
+                pollinationsUrl +=
+                    `&negative_prompt=${encodeURIComponent(profile.negative)}`;
+            }
+
+            const pollRes = await fetch(pollinationsUrl, {
+                signal: AbortSignal.timeout(
+                    IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS
+                )
+            });
+
+            if (pollRes.ok) {
+                const buf = Buffer.from(
+                    await pollRes.arrayBuffer()
+                );
+                return {
+                    mimeType: "image/jpeg",
+                    imageBase64: buf.toString("base64"),
+                    text: "",
+                    actualModel: "pollinations-flux",
+                    imageType
+                };
+            }
+
+            console.error(
+                "[AITHER IMAGE] Pollinations failed, fallback to Gemini",
+                pollRes.status
+            );
+        } catch (e) {
+            console.error(
+                "[AITHER IMAGE] Pollinations error, fallback to Gemini",
+                e.message
+            );
+        }
+    }
+
+    /* 3. PAYANT : Gemini Nano Banana cascade */
+    const geminiText = profile.negative
+        ? `${styledPrompt}. Do NOT include any of: ${profile.negative}.`
+        : styledPrompt;
+
+    const contents = [{
+        role: "user",
+        parts: [
+            { text: geminiText },
+            ...attachmentParts
+        ]
+    }];
+
+    const keys = [
+        process.env.GEMINI_API_KEY,
+        process.env.GEMINI_API_KEY_BACKUP
+    ].filter((key, index, array) =>
+        key && array.indexOf(key) === index
+    );
+
+    if (!keys.length) {
         throw createBackendError(
-            "REPLICATE_API_TOKEN_MISSING",
+            "GEMINI_API_KEYS_MISSING",
             500,
-            "REPLICATE_API_TOKEN_MISSING"
+            "GEMINI_API_KEYS_MISSING"
         );
     }
 
     let lastError = null;
 
-    for (const model of REPLICATE_MODELS) {
-        try {
-            console.log(`[AITHER IMAGE] Trying ${model.name} (${model.slug})...`);
+    for (const model of NANO_BANANA_MODELS) {
+        for (const key of keys) {
+            try {
+                const response = await fetch(
+                    `${GEMINI_API_URL}${model}:generateContent`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "x-goog-api-key": key,
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            contents,
+                            generationConfig: {
+                                responseModalities: ["TEXT", "IMAGE"],
+                                imageConfig: {
+                                    aspectRatio: "1:1",
+                                    imageSize: "1K"
+                                }
+                            }
+                        }),
+                        signal: AbortSignal.timeout(
+                            IMAGE_GENERATION_ATTEMPT_TIMEOUT_MS
+                        )
+                    }
+                );
 
-            const result = await callReplicateModel(
-                model,
-                styledPrompt,
-                imageDataUrls
-            );
+                const data = await readResponse(response);
 
-            console.log(`[AITHER IMAGE] ✅ Success with ${model.name}`);
+                if (!response.ok) {
+                    const error = createBackendError(
+                        "IMAGE_GENERATION_FAILED",
+                        502,
+                        "IMAGE_GENERATION_FAILED"
+                    );
+                    error.providerStatus = response.status;
+                    throw error;
+                }
 
-            return {
-                mimeType: result.mimeType,
-                imageBase64: result.imageBase64,
-                text: "",
-                actualModel: result.actualModel,
-                imageType
-            };
+                const parts =
+                    data?.candidates?.[0]?.content?.parts || [];
 
-        } catch (error) {
-            lastError = error;
-            console.error(
-                `[AITHER IMAGE ATTEMPT FAILED] ${model.name}:`,
-                error.message
-            );
+                const imagePart = parts.find(part =>
+                    part.inlineData?.data &&
+                    part.inlineData?.mimeType
+                );
+
+                const textReply = parts
+                    .filter(part => typeof part.text === "string")
+                    .map(part => part.text)
+                    .join("")
+                    .trim();
+
+                if (!imagePart) {
+                    throw createBackendError(
+                        "IMAGE_OUTPUT_MISSING",
+                        502,
+                        "IMAGE_OUTPUT_MISSING"
+                    );
+                }
+
+                const mimeType = normalizeMime(
+                    imagePart.inlineData.mimeType
+                );
+
+                if (
+                    !["image/png", "image/jpeg", "image/webp"]
+                    .includes(mimeType)
+                ) {
+                    throw createBackendError(
+                        "IMAGE_OUTPUT_INVALID",
+                        502,
+                        "IMAGE_OUTPUT_INVALID"
+                    );
+                }
+
+                return {
+                    mimeType,
+                    imageBase64: imagePart.inlineData.data,
+                    text: textReply,
+                    actualModel: model,
+                    imageType
+                };
+
+            } catch (error) {
+                lastError = error;
+                console.error(
+                    "[AITHER IMAGE ATTEMPT FAILED]",
+                    {
+                        model,
+                        code: error.code || "UNKNOWN_ERROR",
+                        status: error.providerStatus || null
+                    }
+                );
+            }
         }
     }
 
     throw createBackendError(
-        lastError?.message || "IMAGE_GENERATION_FAILED",
+        lastError?.code || "IMAGE_GENERATION_FAILED",
         502,
-        "IMAGE_GENERATION_FAILED"
+        lastError?.code || "IMAGE_GENERATION_FAILED"
     );
 }
 
@@ -2495,7 +2401,7 @@ export default async function handler(req, res) {
             });
         }
 
-        /* Image generation (route explicite) */
+        /* Image generation */
 
         if (body.action === "generate-image") {
             currentStage = "IMAGE_VALIDATION";
@@ -2518,14 +2424,6 @@ export default async function handler(req, res) {
                     code: "FEATURE_REQUIRES_NEXORA_OMNI",
                     error: "La génération d'image nécessite NEXORA OMNI V1."
                 });
-            }
-
-            if (!process.env.REPLICATE_API_TOKEN) {
-                throw createBackendError(
-                    "REPLICATE_API_TOKEN_MISSING",
-                    500,
-                    "REPLICATE_API_TOKEN_MISSING"
-                );
             }
 
             const conversationId = body.conversationId;
@@ -2571,7 +2469,7 @@ export default async function handler(req, res) {
 
             currentStage = "IMAGE_GENERATION";
 
-            const generated = await generateReplicateImage(
+            const generated = await generateNanoBananaImage(
                 body.prompt.trim(),
                 checked.attachments
             );
@@ -2676,84 +2574,6 @@ export default async function handler(req, res) {
                 content: storedUserMessage
             }
         ].slice(-MAX_MESSAGES);
-
-        /* =====================================================
-           DÉTECTION AUTO D'IMAGE DANS LE CHAT
-           Si demande d'image → Replicate
-        ===================================================== */
-        if (
-            selectedModel.provider === "gemini" &&
-            selectedModel.multimodal &&
-            latestUserMessage &&
-            latestUserMessage.trim().length >= 3
-        ) {
-            const imageIntent = await isImageGenerationRequest(
-                latestUserMessage
-            );
-
-            console.log("[AITHER CHAT] Image intent:", imageIntent);
-
-            if (imageIntent.isImageRequest && process.env.REPLICATE_API_TOKEN) {
-                try {
-                    currentStage = "AUTO_IMAGE_GENERATION";
-
-                    const generated = await generateReplicateImage(
-                        imageIntent.imagePrompt,
-                        attachments
-                    );
-
-                    const typeLabel =
-                        imageIntent.imageType === "logo" ? "logo" :
-                        imageIntent.imageType === "poster" ? "poster" :
-                        imageIntent.imageType === "icon" ? "icône" :
-                        imageIntent.imageType === "illustration" ? "illustration" :
-                        imageIntent.imageType === "photo" ? "image" :
-                        "visuel";
-
-                    const confirmText = generated.text ||
-                        `✅ Voici ton ${typeLabel}, généré selon ta demande.`;
-
-                    try {
-                        await saveConversationTurn(
-                            conversationId,
-                            user.id,
-                            requestedModel,
-                            storedUserMessage,
-                            confirmText
-                        );
-                    } catch (saveErr) {
-                        console.error(
-                            "[AITHER CHAT] Save failed:",
-                            saveErr.code
-                        );
-                    }
-
-                    return res.status(200).json({
-                        success: true,
-                        reply: confirmText,
-                        image: {
-                            mimeType: generated.mimeType,
-                            base64: generated.imageBase64,
-                            dataUrl:
-                                `data:${generated.mimeType};base64,${generated.imageBase64}`
-                        },
-                        imageModel: generated.actualModel,
-                        imageType: generated.imageType,
-                        autoGenerated: true,
-                        model: {
-                            id: requestedModel,
-                            name: selectedModel.name
-                        }
-                    });
-
-                } catch (imgErr) {
-                    console.error(
-                        "[AITHER CHAT] Auto image gen failed, fallback to text:",
-                        imgErr.code || imgErr.message
-                    );
-                }
-            }
-        }
 
         currentStage = selectedModel.provider === "groq"
             ? "GROQ_GENERATION"
@@ -2878,10 +2698,6 @@ export default async function handler(req, res) {
         } else if (code === "GROQ_API_KEY_MISSING") {
             message =
                 "Le service de conversation n'est pas configuré.";
-
-        } else if (code === "REPLICATE_API_TOKEN_MISSING") {
-            message =
-                "Le service de génération d'image n'est pas configuré.";
 
         } else if (code === "IMAGE_PROVIDER_ERROR") {
             message =
