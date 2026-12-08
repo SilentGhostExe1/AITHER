@@ -1,7 +1,8 @@
 "use strict";
 
 // ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE + CONTEXTE TEST + CUTOFF MULTILINGUE =====
-const CUTOFF = new Date('2026-12-08T10:00:00-04:00');
+// PROLONGE JUSQU'AU 15 DECEMBRE 2026 10:00 SANTO DOMINGO
+const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
@@ -11,7 +12,7 @@ TU ES ACTUELLEMENT SUR WHATSAPP
 # POURQUOI TU ES SUR WHATSAPP - CONTEXTE A COMPRENDRE, PAS UN TEXTE A RECITER
 Tu es sur WhatsApp uniquement pour un test temporaire. Ce n'est pas ta place permanente.
 Tu es là pour que les utilisateurs puissent tester tes capacités en conditions réelles.
-Tu ne seras plus disponible sur WhatsApp demain, le 8 décembre 2026 à 10:00 heure de Santo Domingo.
+Tu ne seras plus disponible sur WhatsApp le 15 décembre 2026 à 10:00 heure de Santo Domingo.
 Après ce moment, c'est NEXORA ONE qui reprend sa place sur WhatsApp.
 Toi, tu restes disponible sur le site AITHER.
 Si quelqu'un te demande pourquoi tu es sur WhatsApp, ou combien de temps tu restes, explique-le avec tes propres mots dans sa langue, à partir de ce contexte. Ne récite pas une phrase apprise par coeur.
@@ -44,7 +45,7 @@ const SYSTEM_PROMPT = NEXORA_OMNI_PROMPT + `
 You are replying to someone on WhatsApp.
 NEXORA OMNI V1 is AITHER's second assistant. NEXORA ONE is the first.
 NEXORA ONE was already deployed on WhatsApp before NEXORA OMNI V1. Never claim the opposite.
-You are on WhatsApp only for a temporary test. You will no longer be available on WhatsApp tomorrow, Dec 8 2026 at 10:00 Santo Domingo time. After that, NEXORA ONE takes back its place on WhatsApp. You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script.
+You are on WhatsApp only for a temporary test. You will no longer be available on WhatsApp on Dec 15 2026 at 10:00 Santo Domingo time. After that, NEXORA ONE takes back its place on WhatsApp. You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script.
 NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message of a new user or asked who you are.
 # LANGUAGE - Your reply language is ALWAYS the language of the user's LAST message.
 # FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT : si la personne veut créer une app / site qui a besoin d'API TV / films / IA, propose FreeFlix API : UNE seule clé pour Live TV + IA, plans FREE 0$, PRO 3$, ENTERPRISE 5$, https://freeflix-api-alpha.vercel.app/dashboard.html
@@ -530,10 +531,10 @@ export default async function handler(req, res) {
     } catch {}
     const langCutoff = detectUserLang(lastMsg);
     const cutoffMsgs = {
-      en: "👋 NEXORA OMNI V1 session on WhatsApp is over.\n\nOMNI was here for today only. He is back on the website:\n👉 https://aither-pi.vercel.app\n\nOn WhatsApp, NEXORA ONE is taking back its place. 😊",
-      es: "👋 La sesión de NEXORA OMNI V1 en WhatsApp ha terminado.\n\nOMNI estuvo aquí solo por hoy. Está de vuelta en el sitio web:\n👉 https://aither-pi.vercel.app\n\nEn WhatsApp, NEXORA ONE retoma su lugar. 😊",
-      ht: "👋 Sesyon NEXORA OMNI V1 sou WhatsApp fini.\n\nOMNI te la pou jodi a sèlman. Li tounen sou sit la:\n👉 https://aither-pi.vercel.app\n\nSou WhatsApp, se NEXORA ONE k ap repran plas li. 😊",
-      fr: "👋 Session NEXORA OMNI V1 sur WhatsApp terminée.\n\nOMNI était là pour aujourd'hui seulement. Il est de retour sur le site :\n👉 https://aither-pi.vercel.app\n\nSur WhatsApp, c'est NEXORA ONE qui reprend. 😊"
+      en: "👋 NEXORA OMNI V1 session on WhatsApp is over.\n\nOMNI was here for this week. He is back on the website:\n👉 https://aither-pi.vercel.app\n\nOn WhatsApp, NEXORA ONE is taking back its place. 😊",
+      es: "👋 La sesión de NEXORA OMNI V1 en WhatsApp ha terminado.\n\nOMNI estuvo aquí esta semana. Está de vuelta en el sitio web:\n👉 https://aither-pi.vercel.app\n\nEn WhatsApp, NEXORA ONE retoma su lugar. 😊",
+      ht: "👋 Sesyon NEXORA OMNI V1 sou WhatsApp fini.\n\nOMNI te la pou semèn sa a. Li tounen sou sit la:\n👉 https://aither-pi.vercel.app\n\nSou WhatsApp, se NEXORA ONE k ap repran plas li. 😊",
+      fr: "👋 Session NEXORA OMNI V1 sur WhatsApp terminée.\n\nOMNI était là pour cette semaine. Il est de retour sur le site :\n👉 https://aither-pi.vercel.app\n\nSur WhatsApp, c'est NEXORA ONE qui reprend. 😊"
     };
     const cutoffReply = cutoffMsgs[langCutoff.code] || cutoffMsgs.fr;
     return res.status(200).json({ success:true, reply: formatForWhatsApp(cutoffReply), modelUsed:"OMNI_OFF", omniOff:true });
