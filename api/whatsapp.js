@@ -1,6 +1,6 @@
 "use strict";
 
-// ===== OMNI V1 COMPLET - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING AITHER =====
+// ===== OMNI V1 FINAL - GEMINI + REPLICATE RELAIS SILENCIEUX + BRANDING PHOTO FIXE =====
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -28,10 +28,11 @@ NEVER start your reply with "I am NEXORA OMNI V1" unless asked who you are.
 # FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT : si la personne veut créer une app / site qui a besoin d'API TV / films / IA, propose FreeFlix API : UNE seule clé pour Live TV + IA, plans FREE 0$, PRO 3$, ENTERPRISE 5$, https://freeflix-api-alpha.vercel.app/dashboard.html
 # SAFETY - Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse.
 # IMAGES AVEC PERSONNES - Tu PEUX générer des images avec des personnes / astronautes / personnages. Ne refuse jamais pour ça.
-# BRANDING IMAGE - Quand tu génères une image, ta réponse texte est exactement : "Création IA • NEXORA OMNI V1 | AITHER Intelligence"
 `;
 
+// ===== BRANDING PHOTO - TOUJOURS FIXE, JAMAIS TRADUIT =====
 const IMAGE_BRANDING = "Création IA • NEXORA OMNI V1 | AITHER Intelligence";
+function getImageBranding(){ return IMAGE_BRANDING; }
 
 let STATS = { whatsappToday: 0, appToday: 0, totalMessages: 0, suspects: 0, lastSuspect: null, lastSuspectText: null, days: {}, lastUpdate: null };
 const MOTS_SUSPECTS = ['hack','pirater','pirate','arnaque','escroquer','mot de passe','carte bancaire','code secret','spam','voler','crack','phishing','drogue','bombe','tuer','arme','porno','sexe'];
@@ -322,13 +323,15 @@ async function callOMNI(messagesToSend, extra = {}) {
   const lang = detectUserLang(lastText);
   const langInstruction = lang.instruction;
   console.log("[OMNI] Langue détectée:", lang.code, "-", lang.name, "| texte:", lastText.slice(0,80));
+  // MESSAGE TEXTE - DANS LA LANGUE DE L'UTILISATEUR, COMME AVANT
   const replies = {
-    en: { remade: IMAGE_BRANDING, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => IMAGE_BRANDING },
-    es: { remade: IMAGE_BRANDING, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => IMAGE_BRANDING },
-    ht: { remade: IMAGE_BRANDING, noPhoto: `M pa gen foto w ankò 😅\n\nVoye foto a ankò ak caption : refè l pi pwòp, m ap refè l pou ou.`, imageGen: (type) => IMAGE_BRANDING },
-    fr: { remade: IMAGE_BRANDING, noPhoto: `Je n'ai plus ta photo là 😅\n\nRenvoie-moi la photo avec en légende : refais-la plus nette et stylée, et je te la refais tout de suite.`, imageGen: (type) => IMAGE_BRANDING }
+    en: { remade: `Here's your remade photo 🎨\nTell me if you want another version.`, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => `Here's your ${type.toLowerCase()} generated 🎨\nTell me if you want another version.` },
+    es: { remade: `Aquí está tu foto rehecha 🎨\nDime si quieres otra versión.`, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => `Aquí está tu ${type.toLowerCase()} generado 🎨\nDime si quieres otra versión.` },
+    ht: { remade: `Men foto w refè a 🎨\nDi m si w vle yon lòt vèsyon.`, noPhoto: `M pa gen foto w ankò 😅\n\nVoye foto a ankò ak caption : refè l pi pwòp, m ap refè l pou ou.`, imageGen: (type) => `Men ${type.toLowerCase()} w mwen jenere a 🎨\nDi m si w vle yon lòt vèsyon.` },
+    fr: { remade: `Voilà ta photo refaite 🎨\nDis-moi si tu veux une autre version.`, noPhoto: `Je n'ai plus ta photo là 😅\n\nRenvoie-moi la photo avec en légende : refais-la plus nette et stylée, et je te la refais tout de suite.`, imageGen: (type) => `Voilà ton ${type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.` }
   };
   const R = replies[lang.code] || replies.fr;
+  const branding = getImageBranding();
 
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
@@ -341,11 +344,11 @@ async function callOMNI(messagesToSend, extra = {}) {
         if (!mediaPart) throw new Error("Media vide pour édition");
         const editContents = [{ role: "user", parts: [{ text: `Édite / refais cette image selon cette demande : "${lastText}". Garde la même personne / même sujet, même composition, juste applique la modification demandée. Génère la nouvelle image. ${langInstruction}` }, mediaPart] }];
         const editResult = await callGeminiWithFallback(editContents, true, false, langInstruction);
-        if (editResult.imageData) return { reply: R.remade, imageUrl: editResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (édition)" };
+        if (editResult.imageData) return { reply: R.remade, imageUrl: editResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (édition)" };
       } catch(e) {
         console.log("[OMNI] Edition Gemini échouée, relais Replicate:", e.message);
         const replicateEdit = await callReplicateImage(lastText, "IMAGE");
-        if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, model: "NEXORA OMNI V1 + Replicate (édition relais)" };
+        if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate (édition relais)" };
         return { reply: lang.code==="en" ? `I tried to remake it, but it failed 😅\n\nSend it again in 1 min, I'll try again.` : lang.code==="ht" ? `M te eseye refè l, men li pa mache 😅\n\nVoye l ankò nan 1 min.` : `J'ai essayé de la refaire, mais ça n'a pas marché 😅\n\nRenvoie-la dans 1 min, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
       }
     }
@@ -398,27 +401,28 @@ async function callOMNI(messagesToSend, extra = {}) {
       const transcription = (parsed.transcription || "").trim();
       const vocalLang = detectUserLang(transcription);
       const VR = replies[vocalLang.code] || R;
+      const vocalBranding = getImageBranding();
       const intentFromJson = parsed.isImage ? { type: parsed.imageType || "IMAGE", isImage: true } : detectImageIntent(transcription);
       if (intentFromJson.isImage) {
         if (intentFromJson.type === "LOGO") {
           const replicateVocal = await callReplicateImage(transcription, "LOGO");
-          if(replicateVocal) return { reply: VR.imageGen("LOGO"), imageUrl: replicateVocal, model: "NEXORA OMNI V1 + Replicate (logo vocal)" };
+          if(replicateVocal) return { reply: VR.imageGen("LOGO"), imageUrl: replicateVocal, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate (logo vocal)" };
           try {
             const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${transcription}". Clean flat design, no person, no face, centered, white background.` }] }];
             const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
-            if (logoResult.imageData) return { reply: VR.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
+            if (logoResult.imageData) return { reply: VR.imageGen("LOGO"), imageUrl: logoResult.imageData, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Nano Banana (logo vocal)" };
           } catch(e) {}
           const pollinationsVocal = buildPollinationsUrl(transcription, "LOGO");
-          return { reply: VR.imageGen("LOGO"), imageUrl: pollinationsVocal, model: "NEXORA OMNI V1 + Pollinations gptimage (logo vocal)" };
+          return { reply: VR.imageGen("LOGO"), imageUrl: pollinationsVocal, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Pollinations gptimage (logo vocal)" };
         }
         const replicateVocalImg = await callReplicateImage(transcription, intentFromJson.type);
         if(replicateVocalImg) {
           const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-          return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: replicateVocalImg, model: "NEXORA OMNI V1 + Replicate (vocal image)" };
+          return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: replicateVocalImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate (vocal image)" };
         }
         const pollinationsUrl = buildPollinationsUrl(transcription || parsed.reply, intentFromJson.type);
         const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-        return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: pollinationsUrl, model: "NEXORA OMNI V1 + Pollinations (vocal)" };
+        return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: pollinationsUrl, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Pollinations (vocal)" };
       }
       return { reply: parsed.reply || vocalResult.reply, imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
     } catch(e){
@@ -428,12 +432,13 @@ async function callOMNI(messagesToSend, extra = {}) {
         if(transcription){
           const vocalLang = detectUserLang(transcription);
           const VR = replies[vocalLang.code] || R;
+          const vocalBranding = getImageBranding();
           const intentRelay = detectImageIntent(transcription);
           if(intentRelay.isImage){
             const repImg = await callReplicateImage(transcription, intentRelay.type);
             if(repImg){
               const heard = vocalLang.code==="ht" ? `M tande: "${transcription}"\n\n` : vocalLang.code==="en" ? `I heard: "${transcription}"\n\n` : vocalLang.code==="es" ? `Escuché: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-              return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: repImg, model: "NEXORA OMNI V1 + Replicate Whisper + Replicate Image (relais)" };
+              return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: repImg, imageCaption: vocalBranding, model: "NEXORA OMNI V1 + Replicate Whisper + Replicate Image (relais)" };
             }
           }
           try{
@@ -455,25 +460,25 @@ async function callOMNI(messagesToSend, extra = {}) {
   if(intent.isImage && !hasMedia){
     if(intent.type === "LOGO"){
       const replicateFirst = await callReplicateImage(lastText, "LOGO");
-      if(replicateFirst) return { reply: R.imageGen("LOGO"), imageUrl: replicateFirst, model: "NEXORA OMNI V1 + Replicate (logo)" };
+      if(replicateFirst) return { reply: R.imageGen("LOGO"), imageUrl: replicateFirst, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate (logo)" };
       try {
         const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${cleanLogoText(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
         const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
-        if(logoResult.imageData) return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
+        if(logoResult.imageData) return { reply: R.imageGen("LOGO"), imageUrl: logoResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (logo)" };
       } catch(e) { console.log("[OMNI] Logo Gemini échoué:", e.message); }
       const pollinationsLogo = buildPollinationsUrl(cleanLogoText(lastText), "LOGO");
-      return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, model: "NEXORA OMNI V1 + Pollinations gptimage (logo)" };
+      return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, imageCaption: branding, model: "NEXORA OMNI V1 + Pollinations gptimage (logo)" };
     }
     const replicateImg = await callReplicateImage(lastText, intent.type);
-    if(replicateImg) return { reply: R.imageGen(intent.type), imageUrl: replicateImg, model: "NEXORA OMNI V1 + Replicate" };
+    if(replicateImg) return { reply: R.imageGen(intent.type), imageUrl: replicateImg, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate" };
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
-    return { reply: R.imageGen(intent.type), imageUrl: pollinationsUrl, model: "NEXORA OMNI V1 + Pollinations" };
+    return { reply: R.imageGen(intent.type), imageUrl: pollinationsUrl, imageCaption: branding, model: "NEXORA OMNI V1 + Pollinations" };
   }
 
   try{
     const contents = messagesToSend.map((m) => { return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }; });
     const result = await callGeminiWithFallback(contents, false, false, langInstruction);
-    return { reply: result.reply, imageUrl: result.imageData || null, model: "NEXORA OMNI V1 ("+result.model+")" };
+    return { reply: result.reply, imageUrl: result.imageData || null, imageCaption: result.imageData ? branding : null, model: "NEXORA OMNI V1 ("+result.model+")" };
   }catch(e){
     console.log("[OMNI] Texte Gemini échoué, relais Replicate texte:", e.message);
     const repText = await callReplicateText(lastText, langInstruction);
@@ -512,10 +517,10 @@ export default async function handler(req, res) {
       else messagesToUse = [{ role: "user", content: realCaption }];
     }
     try {
-      const { reply, imageUrl } = await callOMNI(messagesToUse, { mediaBase64: req.body.mediaBase64, mediaMime, mediaType });
+      const { reply, imageUrl, imageCaption } = await callOMNI(messagesToUse, { mediaBase64: req.body.mediaBase64, mediaMime, mediaType });
       const isSuspect = checkSuspect(messagesToUse[messagesToUse.length-1].content);
       addToStats('whatsapp', messagesToUse[messagesToUse.length-1].content, isSuspect);
-      return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, modelUsed:"NEXORA OMNI V1", suspect:isSuspect });
+      return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1", suspect:isSuspect });
     } catch(e){
       return res.status(200).json({ success:true, reply: formatForWhatsApp("📸 J'ai reçu ton média, mais je n'ai pas pu le lire. Envoie-moi aussi ta question en texte, je te réponds tout de suite. Je suis OMNI V1 🚀"), fallback:true });
     }
@@ -524,8 +529,8 @@ export default async function handler(req, res) {
   const mediaUrl = req.body?.mediaUrl || req.body?.imageUrl || req.body?.audioUrl || req.body?.fileUrl || null;
   if(incomingType==="image" || incomingType==="audio" || incomingType==="voice" || incomingType==="document" || incomingType==="video"){
     try{
-      const { reply, imageUrl } = await callOMNI([{ role:"user", content: req.body?.caption || req.body?.text || "Décris ce fichier et réponds en court" }], { mediaUrl, mediaType: incomingType });
-      return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, modelUsed:"NEXORA OMNI V1" });
+      const { reply, imageUrl, imageCaption } = await callOMNI([{ role:"user", content: req.body?.caption || req.body?.text || "Décris ce fichier et réponds en court" }], { mediaUrl, mediaType: incomingType });
+      return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1" });
     }catch(e){
       return res.status(200).json({ success:true, reply: formatForWhatsApp("📸 J'ai reçu ton média, envoie-moi aussi ta question en texte, je te réponds tout de suite. Je suis OMNI V1 🚀"), fallback:true });
     }
@@ -536,8 +541,8 @@ export default async function handler(req, res) {
   const isSuspect = checkSuspect(lastUserText);
   addToStats('whatsapp', lastUserText, isSuspect);
   try {
-    const { reply, imageUrl } = await callOMNI(messages);
-    return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, modelUsed:"NEXORA OMNI V1", suspect:isSuspect, stats:{ whatsappToday: STATS.whatsappToday, appToday: STATS.appToday, suspects: STATS.suspects } });
+    const { reply, imageUrl, imageCaption } = await callOMNI(messages);
+    return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1", suspect:isSuspect, stats:{ whatsappToday: STATS.whatsappToday, appToday: STATS.appToday, suspects: STATS.suspects } });
   } catch(error){
     return res.status(200).json({ success:true, reply: formatForWhatsApp("Je suis un peu fatigué là 😅\n\nRéessaie dans 1-2 minutes, je serai de retour."), fallback:true, error:error.message });
   }
