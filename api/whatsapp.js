@@ -1,6 +1,6 @@
 "use strict";
 
-// ===== OMNI V1 COMPLET - GEMINI + HF + POLLINATIONS GPTIMAGE POUR LOGOS =====
+// ===== OMNI V1 COMPLET - GEMINI + REPLICATE FLUX 3 / FLUX-3.1 / GPT-2.5-IMAGE + POLLINATIONS =====
 const CUTOFF = new Date('2026-12-08T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -115,17 +115,15 @@ function detectImageIntent(text){
   return { isImage:false };
 }
 
-// ===== POLLINATIONS - GPTIMAGE POUR LES LOGOS (texte exact), FLUX POUR LE RESTE =====
 function buildPollinationsUrl(prompt, type){
   let clean = normalizeBoldUnicode(prompt||"").replace(/fè m yon|fè m|fais moi|fais-moi|génère|genere|crée|cree|peux-tu|peut tu|svp|please/gi, "").trim();
   if(!clean) clean = prompt;
   let enhanced = prompt;
   let model = "flux";
   if(type==="LOGO"){
-    // Pour un logo, on veut JUSTE le texte, pas une longue description qui embrouille Pollinations
     const logoText = cleanLogoText(prompt);
     enhanced = `Logo with text "${logoText}", minimalist vector logo, clean flat design, bold readable text, centered, white background`;
-    model = "gptimage"; // gptimage écrit le texte beaucoup mieux que flux
+    model = "gptimage";
   } else if(type==="POSTER"){
     enhanced = `Professional poster design for "${clean}", vibrant colors, cinematic, high quality, clean typography, detailed`;
   } else {
@@ -141,15 +139,16 @@ function cleanLogoText(rawText){
   return t || "Black ley";
 }
 
-// ===== HUGGING FACE - AVEC LE BON PROVIDER =====
-const HF_IMAGE_MODELS = [
-  { model: "Qwen/Qwen-Image", provider: "together" },
-  { model: "black-forest-labs/FLUX.1-Krea-dev", provider: "fal-ai" },
-  { model: "stabilityai/stable-diffusion-xl-base-1.0", provider: "hf-inference" }
+// ===== REPLICATE - TES 3 MODELES : FLUX 3 / FLUX-3.1-IMAGE / GPT-2.5-IMAGE =====
+const REPLICATE_MODELS = [
+  { name: "flux 3", slug: "black-forest-labs/flux-1.1-pro" },
+  { name: "flux-3.1-image", slug: "black-forest-labs/flux-1.1-pro-ultra" },
+  { name: "gpt-2.5-image", slug: "openai/gpt-image-1" }
 ];
-async function callHuggingFaceImage(prompt, type = "LOGO"){
-  const token = process.env.HF_TOKEN;
-  if(!token){ console.log("[HF] Pas de HF_TOKEN dans Vercel"); return null; }
+
+async function callReplicateImage(prompt, type = "LOGO"){
+  const token = process.env.REPLICATE_API_TOKEN;
+  if(!token){ console.log("[REPLICATE] Pas de REPLICATE_API_TOKEN dans Vercel"); return null; }
   let finalPrompt = prompt;
   if(type === "LOGO"){
     const clean = cleanLogoText(prompt);
@@ -159,26 +158,40 @@ async function callHuggingFaceImage(prompt, type = "LOGO"){
   } else {
     finalPrompt = `High quality realistic photo of ${prompt}, detailed, sharp, professional photography, natural lighting, 4k`;
   }
-  for(const entry of HF_IMAGE_MODELS){
-    const model = entry.model;
-    const provider = entry.provider;
+  for(const m of REPLICATE_MODELS){
     try{
-      console.log("[HF] Essai modèle:", model, "via", provider);
-      const res = await fetch(`https://router.huggingface.co/${provider}/models/${model}`, {
+      console.log("[REPLICATE] Essai:", m.name, m.slug);
+      const start = await fetch(`https://api.replicate.com/v1/models/${m.slug}/predictions`, {
         method: "POST",
         headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ inputs: finalPrompt, parameters: { num_inference_steps: 20, guidance_scale: 7.5 } })
+        body: JSON.stringify({ input: { prompt: finalPrompt } })
       });
-      if(!res.ok){
-        const txt = await res.text().catch(()=> "");
-        console.log("[HF FAIL]", model, provider, res.status, txt.slice(0,300));
+      const pred = await start.json().catch(()=>null);
+      if(!start.ok){
+        console.log("[REPLICATE FAIL]", m.name, pred?.detail || start.status);
         continue;
       }
-      const buf = Buffer.from(await res.arrayBuffer());
-      if(buf.length < 1000){ console.log("[HF] Image trop petite", model, buf.length); continue; }
-      console.log("[HF] Image OK avec", model, "via", provider, "taille:", buf.length);
-      return `data:image/png;base64,${buf.toString("base64")}`;
-    }catch(e){ console.log("[HF ERROR]", model, e.message); continue; }
+      let getUrl = pred?.urls?.get;
+      if(!getUrl) continue;
+      for(let i=0;i<20;i++){
+        await new Promise(r=>setTimeout(r,2000));
+        const check = await fetch(getUrl, { headers: { "Authorization": `Bearer ${token}` } });
+        const data = await check.json().catch(()=>null);
+        if(data?.status==="succeeded"){
+          const imgUrl = Array.isArray(data.output) ? data.output[0] : data.output;
+          if(!imgUrl) break;
+          const imgRes = await fetch(imgUrl);
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          if(buf.length < 1000) break;
+          console.log("[REPLICATE OK]", m.name, "taille:", buf.length);
+          return `data:image/png;base64,${buf.toString("base64")}`;
+        }
+        if(data?.status==="failed" || data?.status==="canceled"){
+          console.log("[REPLICATE FAIL]", m.name, data?.error || "failed");
+          break;
+        }
+      }
+    }catch(e){ console.log("[REPLICATE ERROR]", m.name, e.message); continue; }
   }
   return null;
 }
@@ -296,8 +309,8 @@ async function callOMNI(messagesToSend, extra = {}) {
       const intentFromJson = parsed.isImage ? { type: parsed.imageType || "IMAGE", isImage: true } : detectImageIntent(transcription);
       if (intentFromJson.isImage) {
         if (intentFromJson.type === "LOGO") {
-          const hfVocal = await callHuggingFaceImage(transcription, "LOGO");
-          if(hfVocal) return { reply: VR.imageGen("LOGO"), imageUrl: hfVocal, model: "NEXORA OMNI V1 + HF (logo vocal)" };
+          const replicateVocal = await callReplicateImage(transcription, "LOGO");
+          if(replicateVocal) return { reply: VR.imageGen("LOGO"), imageUrl: replicateVocal, model: "NEXORA OMNI V1 + Replicate (logo vocal)" };
           try {
             const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${transcription}". Clean flat design, no person, no face, centered, white background.` }] }];
             const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
@@ -314,12 +327,12 @@ async function callOMNI(messagesToSend, extra = {}) {
     } catch(e){ throw e; }
   }
 
-  // ===== 4. TEXTE : LOGO = HF D'ABORD, PUIS GEMINI, PUIS POLLINATIONS GPTIMAGE =====
+  // ===== TEXTE : LOGO = REPLICATE D'ABORD (flux 3 -> flux-3.1 -> gpt-2.5), PUIS GEMINI, PUIS POLLINATIONS =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
     if(intent.type === "LOGO"){
-      const hfImageFirst = await callHuggingFaceImage(lastText, "LOGO");
-      if(hfImageFirst) return { reply: R.imageGen("LOGO"), imageUrl: hfImageFirst, model: "NEXORA OMNI V1 + Hugging Face (logo)" };
+      const replicateFirst = await callReplicateImage(lastText, "LOGO");
+      if(replicateFirst) return { reply: R.imageGen("LOGO"), imageUrl: replicateFirst, model: "NEXORA OMNI V1 + Replicate (logo)" };
       try {
         const logoContents = [{ role:"user", parts:[{ text: `Create a professional minimalist vector logo with the exact text "${cleanLogoText(lastText)}". Clean flat design, modern tech logo, bold clear readable text, no person, no face, no body, no photo, centered, white background, high quality, sharp edges. ${langInstruction}` }] }];
         const logoResult = await callGeminiWithFallback(logoContents, true, false, langInstruction);
@@ -328,6 +341,9 @@ async function callOMNI(messagesToSend, extra = {}) {
       const pollinationsLogo = buildPollinationsUrl(cleanLogoText(lastText), "LOGO");
       return { reply: R.imageGen("LOGO"), imageUrl: pollinationsLogo, model: "NEXORA OMNI V1 + Pollinations gptimage (logo)" };
     }
+    // Pour IMAGE / POSTER aussi, on passe par Replicate d'abord
+    const replicateImg = await callReplicateImage(lastText, intent.type);
+    if(replicateImg) return { reply: R.imageGen(intent.type), imageUrl: replicateImg, model: "NEXORA OMNI V1 + Replicate" };
     const pollinationsUrl = buildPollinationsUrl(lastText, intent.type);
     return { reply: R.imageGen(intent.type), imageUrl: pollinationsUrl, model: "NEXORA OMNI V1 + Pollinations" };
   }
