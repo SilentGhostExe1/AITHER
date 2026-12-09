@@ -22,7 +22,7 @@ window.AITHER.Settings = (() => {
     const CONFIG = {
         company: "AITHER",
         assistant: "NEXORA ONE",
-        appVersion: "1.2.3", // Version actuelle (fallback)
+        appVersion: "1.2.4", // Version actuelle (fallback)
         versionUrl: "/version.json",
         checkEveryMs: 5 * 60 * 1000, // Vérifie toutes les 5 minutes
         supportEmail: "",
