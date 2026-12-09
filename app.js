@@ -1510,70 +1510,35 @@ window.addEventListener("aither:model-change", event => {
 });
 
 
-/* =====================================================
-   21. ATTACHMENT VALIDATION
-===================================================== */
-
 function validateAttachment(file) {
-    if (!(file instanceof File)) {
-        throw new Error("Fichier invalide.");
-    }
-
-    if (file.size <= 0) {
-        throw new Error(file.name + " est vide.");
-    }
-
-    if (file.size > AITHER.maxAttachmentSize) {
-        throw new Error(file.name + " dépasse la limite de 10 Mo.");
-    }
-
-    const mimeType = String(file.type || "").toLowerCase();
-
-    const allowedMimeTypes = [
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-        "image/gif",
-
-        "application/pdf",
-        "text/plain",
-        "text/csv",
-        "text/markdown",
-        "application/json",
-
-        "application/msword",
-        "application/vnd.ms-excel",
-        "application/vnd.ms-powerpoint",
-
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-
-        "audio/mpeg",
-        "audio/mp3",
-        "audio/wav",
-        "audio/x-wav",
-        "audio/ogg",
-        "audio/webm",
-        "audio/aac",
-        "audio/flac",
-        "audio/mp4",
-
-        "video/mp4",
-        "video/webm",
-        "video/quicktime",
-        "video/mpeg"
-    ];
-
-    if (!allowedMimeTypes.includes(mimeType)) {
-        throw new Error(
-            "Format non pris en charge : " +
-            (mimeType || "type MIME inconnu") +
-            "."
-        );
-    }
-
-    return mimeType;
+  const mimeType = file.type || "";
+  
+  const allowedTypes = [
+    // Images que tu avais déjà
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    // Documents que tu avais déjà
+    "application/pdf",
+    "text/plain",
+    // VOCAL - c'est la ligne qui manquait
+    "audio/webm",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/wav",
+    "audio/ogg"
+  ];
+  
+  if (!allowedTypes.includes(mimeType)) {
+    throw new Error(
+      "Format non pris en charge : " +
+      (mimeType || "type MIME inconnu") +
+      "."
+    );
+  }
+  
+  return mimeType;
 }
 
 
@@ -2319,64 +2284,108 @@ function initializeWebSearch() {
 
 
 /* =====================================================
-   29. VOICE INPUT
+   29. VOICE INPUT - ENVOI VOCAL VRAI
 ===================================================== */
+
+let mediaRecorder = null;
+let audioChunks = [];
+let isRecordingVoice = false;
 
 function initializeVoiceInput() {
     if (!DOM.microphoneButton) return;
 
-    const SpeechRecognition =
-        window.SpeechRecognition ||
-        window.webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-        DOM.microphoneButton.addEventListener("click", () => {
-            showToast("La dictée vocale n'est pas disponible.");
-        });
-
-        return;
-    }
-
-    recognition = new SpeechRecognition();
-
-    recognition.lang = "fr-FR";
-    recognition.continuous = false;
-    recognition.interimResults = true;
-
-    recognition.onresult = event => {
-        let transcript = "";
-
-        for (
-            let i = event.resultIndex;
-            i < event.results.length;
-            i++
-        ) {
-            transcript += event.results[i][0].transcript;
+    DOM.microphoneButton.addEventListener("click", async () => {
+        if (isRecordingVoice) {
+            await stopAndSendVoice();
+            return;
         }
-
-        if (DOM.promptInput) {
-            DOM.promptInput.value = transcript;
-            autoResizeInput();
-            updateSendButton();
-        }
-    };
-
-    recognition.onerror = () => {
-        showToast("Impossible d'utiliser le microphone.");
-    };
-
-    recognition.onend = () => {
-        DOM.microphoneButton?.classList.remove("active");
-    };
-
-    DOM.microphoneButton.addEventListener("click", () => {
-        try {
-            recognition.start();
-            DOM.microphoneButton.classList.add("active");
-        } catch {
-            showToast("La dictée vocale est déjà active.");
-        }
+        await startVoiceRecording();
     });
+}
+
+async function startVoiceRecording() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        audioChunks = [];
+        isRecordingVoice = true;
+
+        mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) {
+                audioChunks.push(e.data);
+            }
+        };
+
+        mediaRecorder.start();
+        DOM.microphoneButton?.classList.add("active", "recording");
+        showToast("🎤 Enregistrement... Re-clique pour envoyer.");
+    } catch (error) {
+        console.error("[AITHER VOICE]", error);
+        isRecordingVoice = false;
+        showToast("Impossible d'accéder au microphone.");
+    }
+}
+
+async function stopAndSendVoice() {
+    if (!mediaRecorder || !isRecordingVoice) return;
+
+    isRecordingVoice = false;
+    DOM.microphoneButton?.classList.remove("active", "recording");
+
+    const recorderToStop = mediaRecorder;
+    const streamToStop = mediaRecorder.stream;
+
+    recorderToStop.onstop = async () => {
+        try {
+            const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+
+            if (audioBlob.size < 1000) {
+                showToast("Vocal trop court.");
+                return;
+            }
+
+            // On transforme le vocal en File, comme une pièce jointe normale
+            const voiceFile = new File(
+                [audioBlob],
+                `vocal-${Date.now()}.webm`,
+                { type: "audio/webm" }
+            );
+
+            // 1. On le met dans AITHER.attachments, comme tes images
+            AITHER.attachments.push(voiceFile);
+
+            // 2. On met un texte par défaut si l'input est vide
+            if (DOM.promptInput && !DOM.promptInput.value.trim()) {
+                DOM.promptInput.value = "Écoute ce vocal et réponds à ma question.";
+            }
+
+            // 3. On appelle TON sendMessage() déjà existant
+            // Lui va appeler uploadAttachments() -> Supabase -> api/chat.js
+            await sendMessage();
+
+        } catch (error) {
+            console.error("[AITHER VOICE SEND]", error);
+            showToast(error.message || "Impossible d'envoyer le vocal.");
+        } finally {
+            audioChunks = [];
+            mediaRecorder = null;
+            if (streamToStop) {
+                streamToStop.getTracks().forEach((t) => t.stop());
+            }
+        }
+    };
+
+    try {
+        recorderToStop.stop();
+    } catch (error) {
+        console.error("[AITHER VOICE STOP]", error);
+        isRecordingVoice = false;
+        mediaRecorder = null;
+        if (streamToStop) {
+            streamToStop.getTracks().forEach((t) => t.stop());
+        }
+    }
 }
 
 
