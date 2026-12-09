@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — SUBSCRIPTION SYSTEM
    Plans & Subscription Interface
-   Version 2.1.0 — PayPal Integration
+   Version 2.1.1 — PayPal Integration (UserId Fix)
 ===================================================== */
 
 "use strict";
@@ -172,10 +172,18 @@
                 }
 
                 // 2. GESTION DE PAYPAL (PRO et ULTRA)
+                // On récupère l'ID utilisateur (depuis AITHER.profile ou la session)
+                const userId = AITHER.profile?.id;
+                
+                if (!userId) {
+                    throw new Error("Impossible de récupérer ton profil. Reconnecte-toi.");
+                }
+
                 const res = await fetch("/api/paypal-checkout", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ planId })
+                    // <-- CORRECTION ICI : On envoie userId à PayPal -->
+                    body: JSON.stringify({ planId, userId }) 
                 });
 
                 const data = await res.json().catch(() => ({}));
