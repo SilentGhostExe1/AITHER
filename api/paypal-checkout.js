@@ -30,8 +30,8 @@ export default async function handler(req, res) {
                     locale: "fr-FR",
                     shipping_preference: "NO_SHIPPING",
                     user_action: "SUBSCRIBE_NOW",
-                    return_url: `${process.env.APP_URL}/payment-success.html`,
-cancel_url: `${process.env.APP_URL}/payment-cancel.html`
+                    return_url: `${process.env.APP_URL}/payment-success`,
+cancel_url: `${process.env.APP_URL}/payment-cancel`
                 }
             })
         });
