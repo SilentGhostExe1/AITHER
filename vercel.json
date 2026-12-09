@@ -4,22 +4,5 @@
     "api/chat.js": {
       "maxDuration": 300
     }
-  },
-  "routes": [
-    {
-      "src": "/payment-success",
-      "dest": "/payment-success.html"
-    },
-    {
-      "src": "/payment-cancel",
-      "dest": "/payment-cancel.html"
-    },
-    {
-      "handle": "filesystem"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "/index.html"
-    }
-  ]
+  }
 }
