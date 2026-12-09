@@ -111,9 +111,7 @@ const HF_IMAGE_MODELS = [
 ];
 
 const REPLICATE_IMAGE_MODELS = [
-    "black-forest-labs/flux-schnell",
-    "black-forest-labs/flux-1.1-pro",
-    "openai/gpt-image-1"
+    "black-forest-labs/flux-schnell"
 ];
 const REPLICATE_TRANSCRIBE_MODEL = "openai/whisper";
 const REPLICATE_VISION_MODEL = "meta/llama-3.2-90b-vision-instruct";
