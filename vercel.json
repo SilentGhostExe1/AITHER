@@ -13,6 +13,10 @@
     {
       "source": "/payment-cancel",
       "destination": "/payment-cancel.html"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }
