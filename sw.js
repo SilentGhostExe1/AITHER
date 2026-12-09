@@ -1,6 +1,7 @@
 "use strict";
 
-const CACHE = "aither-v1";
+// IMPORTANT : Incrémente ce numéro à chaque nouveau déploiement (ex: aither-v1.2.4)
+const CACHE = "aither-v1.2.3";
 
 const PRECACHE = [
     "/",
@@ -15,7 +16,7 @@ self.addEventListener("install", (event) => {
             .then((cache) =>
                 Promise.allSettled(PRECACHE.map((url) => cache.add(url)))
             )
-            .then(() => self.skipWaiting())
+            // On NE MET PAS self.skipWaiting() ici pour laisser l'utilisateur décider
     );
 });
 
@@ -25,7 +26,7 @@ self.addEventListener("activate", (event) => {
             .then((keys) =>
                 Promise.all(
                     keys
-                        .filter((key) => key !== CACHE)
+                        .filter((key) => key !== CACHE) // Supprime l'ancien cache "aither-v1.2.2" par ex.
                         .map((key) => caches.delete(key))
                 )
             )
@@ -46,6 +47,11 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
+    // Ne pas intercepter version.json pour toujours avoir la version fraîche
+    if (url.pathname === "/version.json") {
+        return; 
+    }
+
     event.respondWith(
         fetch(request)
             .then((response) => {
@@ -59,4 +65,11 @@ self.addEventListener("fetch", (event) => {
                 caches.match(request).then((hit) => hit || caches.match("/"))
             )
     );
+});
+
+// ÉCOUTEUR DE MESSAGE (C'est ce qui permet au bouton "Mettre à jour" de fonctionner)
+self.addEventListener("message", (event) => {
+    if (event.data && event.data.type === "SKIP_WAITING") {
+        self.skipWaiting();
+    }
 });
