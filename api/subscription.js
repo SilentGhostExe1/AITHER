@@ -1,6 +1,6 @@
 /* =====================================================
-   AITHER — SUBSCRIPTION API
-   Version 1.0.0
+   AITHER — SUBSCRIPTION API (BACKEND)
+   Version 1.1.0 — Ajout de la vérification VIP
 ===================================================== */
 
 "use strict";
@@ -8,6 +8,13 @@
 export const config = { maxDuration: 30 };
 
 const VALID_PLANS = new Set(["FREE", "PRO", "ULTRA"]);
+
+// CORRECTION : On ajoute la liste des emails VIP ici aussi
+const AITHER_ULTRA_EMAILS = new Set([
+    "hello.aithergroup@gmail.com",
+    "odsonbidonne@gmail.com",
+    "freeflix.api.support@gmail.com"
+]);
 
 function createError(message, status = 500, code = "BACKEND_ERROR") {
     const e = new Error(message);
@@ -68,7 +75,12 @@ async function authenticate(req) {
     return user?.id ? user : null;
 }
 
-async function getUserPlan(userId) {
+async function getUserPlan(userId, userEmail) {
+    // CORRECTION : Vérification prioritaire de l'email VIP
+    if (userEmail && AITHER_ULTRA_EMAILS.has(String(userEmail).toLowerCase())) {
+        return { plan: "ULTRA", pendingPlan: null };
+    }
+
     const rows = await supabase(
         `user_plans?user_id=eq.${encodeURIComponent(userId)}&select=plan,pending_plan`,
         { method: "GET" }
@@ -142,7 +154,8 @@ export default async function handler(req, res) {
             return res.status(401).json({ success: false, error: "Session invalide." });
         }
 
-        const { plan: currentPlan, pendingPlan } = await getUserPlan(user.id);
+        // CORRECTION : On passe l'email de l'utilisateur à la fonction
+        const { plan: currentPlan, pendingPlan } = await getUserPlan(user.id, user.email);
 
         if (req.method === "GET") {
             return res.status(200).json({
@@ -167,8 +180,8 @@ export default async function handler(req, res) {
             });
         }
 
-        /* Downgrade vers FREE : toujours immédiat, sans validation. */
-        if (requested === "FREE") {
+        // Downgrade vers FREE (si ce n'est pas un VIP qui essaie de downgrader)
+        if (requested === "FREE" && !AITHER_ULTRA_EMAILS.has(String(user.email).toLowerCase())) {
             await setUserPlan(user.id, "FREE", true);
             return res.status(200).json({
                 success: true,
@@ -177,7 +190,7 @@ export default async function handler(req, res) {
             });
         }
 
-        /* Mode auto-activation (développement uniquement). */
+        // Mode auto-activation (développement uniquement)
         const autoActivate = process.env.AITHER_AUTO_ACTIVATE === "1";
 
         if (autoActivate) {
@@ -190,7 +203,7 @@ export default async function handler(req, res) {
             });
         }
 
-        /* Sinon : on enregistre une demande en attente. */
+        // Sinon : on enregistre une demande en attente.
         await setPendingPlan(user.id, requested);
         console.log("[AITHER SUB] Pending request:", user.id, "→", requested);
 
