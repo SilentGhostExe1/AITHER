@@ -1,6 +1,6 @@
 /* =====================================================
    AITHER — SETTINGS
-   Version 2.4.0
+   Version 2.4.1
 
    Account Management
    Preferences
@@ -530,7 +530,7 @@ window.AITHER.Settings = (() => {
     }
 
     /* =====================================================
-       COMPTE / SUBSCRIPTION / EXPORT ETC. (Inchangé)
+       COMPTE / SUBSCRIPTION / EXPORT ETC.
        ===================================================== */
 
     async function saveName(name) {
@@ -643,7 +643,7 @@ window.AITHER.Settings = (() => {
     }
 
     /* =====================================================
-       PWA INSTALLATION & UPDATE
+       PWA INSTALLATION & UPDATE (FIXED)
        ===================================================== */
 
     function captureInstallPrompt(event) {
@@ -795,72 +795,73 @@ window.AITHER.Settings = (() => {
             banner.innerHTML = `<div style="color:white; font-weight:bold; text-align:center; width:100%;">Mise à jour en cours...</div>`;
         }
 
+        // Rechargement de sécurité si le navigateur ne fait pas son travail
+        let reloaded = false;
+        const doReload = () => {
+            if (reloaded) return;
+            reloaded = true;
+            window.location.reload();
+        };
+        setTimeout(doReload, 2500);
+
         try {
             if ('serviceWorker' in navigator) {
+                // On écoute le changement de contrôleur AVANT toute action
+                navigator.serviceWorker.addEventListener('controllerchange', doReload);
+
                 const reg = await navigator.serviceWorker.getRegistration();
-                
+
                 if (reg) {
-                    // Si un SW attend, on lui dit de prendre le contrôle
-                    if (reg.waiting) {
-                        reg.waiting.postMessage({ type: "SKIP_WAITING" });
+                    // On utilise en priorité le worker qu'on a stocké
+                    const worker = waitingServiceWorker || reg.waiting || reg.installing;
+
+                    if (worker) {
+                        console.log("[AITHER] Envoi de SKIP_WAITING au SW");
+                        worker.postMessage({ type: "SKIP_WAITING" });
                     } else {
-                        // Sinon on force une recherche
+                        console.log("[AITHER] Aucun SW en attente, on force update()");
                         await reg.update();
                         if (reg.installing) {
                             reg.installing.postMessage({ type: "SKIP_WAITING" });
                         }
                     }
-
-                    // On attend le changement de contrôleur pour recharger
-                    navigator.serviceWorker.addEventListener('controllerchange', () => {
-                        window.location.reload();
-                    });
-
-                    // Fallback au cas où le controllerchange ne se déclenche pas (ex: aucun SW actif avant)
-                    setTimeout(() => {
-                        window.location.reload();
-                    }, 1500);
-                    
-                    return;
                 }
             }
         } catch (error) {
-            console.error("[AITHER] Update failed:", error);
+            console.warn("[AITHER] Update failed:", error);
+            // Le setTimeout de 2.5s va recharger la page de toute façon
         }
-
-        // Si pas de SW, on recharge simplement
-        window.location.reload();
     }
 
     // Initialisation des mises à jour
     function initUpdates() {
-        // Écoute des changements du Service Worker
         if ('serviceWorker' in navigator) {
-            // S'il y a déjà un SW en attente au chargement
             navigator.serviceWorker.getRegistration().then(reg => {
-                if (reg && reg.waiting) {
-                    updateAvailable = true;
-                    waitingServiceWorker = reg.waiting;
-                    checkForUpdates(); // Pour récupérer la version.json si possible
-                }
-            });
-
-            // Écoute quand un nouveau SW est trouvé
-            navigator.serviceWorker.addEventListener('updatefound', () => {
-                const reg = navigator.serviceWorker.registration;
                 if (!reg) return;
-                
-                const newWorker = reg.installing;
-                if (!newWorker) return;
-                
-                newWorker.addEventListener('statechange', () => {
-                    if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                        updateAvailable = true;
-                        waitingServiceWorker = newWorker;
-                        checkForUpdates();
-                    }
+
+                // S'il y a déjà un SW en attente au chargement
+                if (reg.waiting) {
+                    waitingServiceWorker = reg.waiting;
+                    updateAvailable = true;
+                    console.log("[AITHER] SW en attente détecté au démarrage");
+                    checkForUpdates();
+                }
+
+                // Écouter les nouveaux SW sur CETTE registration
+                reg.addEventListener('updatefound', () => {
+                    const newWorker = reg.installing;
+                    if (!newWorker) return;
+
+                    newWorker.addEventListener('statechange', () => {
+                        if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                            console.log("[AITHER] Nouveau SW installé et en attente");
+                            waitingServiceWorker = newWorker;
+                            updateAvailable = true;
+                            checkForUpdates();
+                        }
+                    });
                 });
-            });
+            }).catch(err => console.warn("[AITHER] SW registration error:", err));
         }
 
         // Vérification initiale et périodique
