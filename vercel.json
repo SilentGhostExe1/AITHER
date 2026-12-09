@@ -1,9 +1,18 @@
-
 {
   "version": 2,
   "functions": {
     "api/chat.js": {
       "maxDuration": 300
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/payment-success",
+      "destination": "/payment-success.html"
+    },
+    {
+      "source": "/payment-cancel",
+      "destination": "/payment-cancel.html"
+    }
+  ]
 }
