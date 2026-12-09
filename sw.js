@@ -1,7 +1,7 @@
 "use strict";
 
 // IMPORTANT : Incrémente ce numéro à chaque nouveau déploiement (ex: aither-v1.2.4)
-const CACHE = "aither-v1.2.3";
+const CACHE = "aither-v1.2.4"; // <-- CHANGE v1.2.3 EN v1.2.4 ICI
 
 const PRECACHE = [
     "/",
