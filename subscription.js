@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — SUBSCRIPTION SYSTEM
    Plans & Subscription Interface
-   Version 2.0.0 — operational
+   Version 2.1.0 — PayPal Integration
 ===================================================== */
 
 "use strict";
@@ -140,68 +140,59 @@
         async requestPlan(planId) {
             if (this.busyPlan) return;
             if (planId === this.currentPlan && !this.pendingPlan) return;
-            if (planId === this.pendingPlan) return;
 
             this.busyPlan = planId;
             this.status = null;
             this.renderPlans();
 
             try {
-                const token = await this.getToken();
-                if (!token) throw new Error("Session expirée. Reconnecte-toi.");
+                // 1. GESTION DU PLAN FREE (Rétrogradation)
+                if (planId === "FREE") {
+                    const token = await this.getToken();
+                    if (!token) throw new Error("Session expirée. Reconnecte-toi.");
 
-                const res = await fetch("/api/subscription", {
+                    const res = await fetch("/api/subscription", {
+                        method: "POST",
+                        headers: {
+                            "Authorization": `Bearer ${token}`,
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({ plan: "FREE" })
+                    });
+
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.success) throw new Error(data.error || "Erreur serveur.");
+
+                    this.currentPlan = "FREE";
+                    if (AITHER.profile) AITHER.profile.plan = "FREE";
+                    this.status = { type: "info", message: "Tu es repassé au plan FREE." };
+                    this.busyPlan = null;
+                    this.renderPlans();
+                    return;
+                }
+
+                // 2. GESTION DE PAYPAL (PRO et ULTRA)
+                const res = await fetch("/api/paypal-checkout", {
                     method: "POST",
-                    headers: {
-                        "Authorization": `Bearer ${token}`,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ plan: planId })
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ planId })
                 });
 
                 const data = await res.json().catch(() => ({}));
 
-                if (!res.ok || !data.success) {
-                    throw new Error(data.error || "La demande a échoué.");
-                }
-
-                if (data.status === "activated") {
-                    this.currentPlan = String(data.plan || planId).toUpperCase();
-                    this.pendingPlan = null;
-                    if (AITHER.profile) AITHER.profile.plan = this.currentPlan;
-                    this.status = {
-                        type: "success",
-                        message: `Plan ${this.currentPlan} activé.`
-                    };
-                } else if (data.status === "pending") {
-                    this.pendingPlan = String(data.plan || planId).toUpperCase();
-                    this.status = {
-                        type: "info",
-                        message: `Demande pour ${this.pendingPlan} envoyée. En attente de validation.`
-                    };
-                } else if (data.status === "unchanged") {
-                    this.status = {
-                        type: "info",
-                        message: "Tu es déjà sur ce plan."
-                    };
+                if (data.success && data.url) {
+                    this.status = { type: "info", message: "Redirection vers PayPal..." };
+                    this.renderPlans();
+                    // Redirection immédiate vers PayPal
+                    window.location.href = data.url;
+                } else {
+                    throw new Error(data.error || "Impossible de contacter PayPal.");
                 }
 
             } catch (e) {
-                this.status = {
-                    type: "error",
-                    message: e?.message || "Erreur inattendue."
-                };
-            } finally {
                 this.busyPlan = null;
+                this.status = { type: "error", message: e?.message || "Erreur inattendue." };
                 this.renderPlans();
-
-                const snapshot = this.status;
-                setTimeout(() => {
-                    if (this.status === snapshot) {
-                        this.status = null;
-                        this.renderPlans();
-                    }
-                }, 6000);
             }
         },
 
@@ -236,9 +227,7 @@
                     <div class="aither-subscription-plans" id="aitherSubscriptionPlans"></div>
 
                     <p class="aither-subscription-notice">
-                        Les paiements ne sont pas encore activés.
-                        Les demandes de changement de plan sont enregistrées
-                        et validées manuellement pour le moment.
+                        Paiements sécurisés via PayPal. Les abonnements sont mensuels et renouvelables.
                     </p>
 
                     <footer>AITHER · NEXORA</footer>
@@ -323,20 +312,11 @@
                     border-color: #8b5cf6;
                     background: linear-gradient(160deg, #272039, #1b1b21 65%);
                 }
-                .aither-plan-card.pending {
-                    border-color: #f59e0b;
-                }
 
                 .aither-plan-popular {
                     position: absolute; top: -11px; right: 15px;
                     padding: 5px 9px; border-radius: 20px;
                     background: #8b5cf6; color: white;
-                    font-size: 9px; font-weight: 800;
-                }
-                .aither-plan-pending-badge {
-                    position: absolute; top: -11px; right: 15px;
-                    padding: 5px 9px; border-radius: 20px;
-                    background: #f59e0b; color: #1b1b21;
                     font-size: 9px; font-weight: 800;
                 }
 
@@ -381,11 +361,6 @@
                     background: rgba(139,92,246,.13);
                     color: #c4b5fd; cursor: default;
                 }
-                .aither-plan-button.pending {
-                    border-color: rgba(245,158,11,.4);
-                    background: rgba(245,158,11,.13);
-                    color: #fbbf24; cursor: default;
-                }
                 .aither-plan-button:disabled { opacity: .7; cursor: default; }
 
                 .aither-subscription-notice {
@@ -426,11 +401,9 @@
             }
 
             const current = this.currentPlan;
-            const pending = this.pendingPlan;
 
             container.innerHTML = this.plans.map(plan => {
                 const isCurrent = current === plan.id;
-                const isPending = pending === plan.id;
                 const isBusy = this.busyPlan === plan.id;
                 const otherBusy = this.busyPlan && !isBusy;
 
@@ -438,22 +411,19 @@
                 let disabled = true;
 
                 if (isCurrent) label = "Votre plan actuel";
-                else if (isPending) label = "En attente de validation";
                 else if (isBusy) label = "Envoi…";
                 else if (otherBusy) { label = "Sélectionner"; disabled = true; }
                 else if (plan.id === "FREE" && current !== "FREE") { label = "Rétrograder vers FREE"; disabled = false; }
                 else { label = `Choisir ${plan.name}`; disabled = false; }
 
-                const buttonClass = isCurrent ? "current" : isPending ? "pending" : "";
-                const cardClass = isCurrent ? "" : isPending ? "pending" : plan.popular ? "popular" : "";
+                const buttonClass = isCurrent ? "current" : "";
+                const cardClass = isCurrent ? "" : plan.popular ? "popular" : "";
 
                 const badge = isCurrent
                     ? ""
-                    : isPending
-                        ? `<span class="aither-plan-pending-badge">EN ATTENTE</span>`
-                        : plan.popular
-                            ? `<span class="aither-plan-popular">POPULAIRE</span>`
-                            : "";
+                    : plan.popular
+                        ? `<span class="aither-plan-popular">POPULAIRE</span>`
+                        : "";
 
                 return `
                     <article class="aither-plan-card ${cardClass}">
