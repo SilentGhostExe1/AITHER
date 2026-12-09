@@ -961,13 +961,36 @@ async function buildRelayMessages(messages, attachments, deadline) {
         try {
             const downloaded = await downloadStoredAttachment(file);
             if (isTextLikeFile(file)) { extracts.push(`[FICHIER TEXTE : ${file.name}]\n${downloaded.buffer.toString("utf8")}\n[FIN DU FICHIER]`); continue; }
-            if (file.mimeType.startsWith("audio/")) { const t = await transcribeAudio(downloaded.buffer, file.mimeType, deadline); if (t) extracts.push(`[TRANSCRIPTION AUDIO : ${file.name}]\n${t}\n[FIN DE LA TRANSCRIPTION]`); continue; }
-            if (file.mimeType.startsWith("image/")) { const d = await describeImage(downloaded.buffer, file.mimeType, lastUserText, deadline); if (d) extracts.push(`[DESCRIPTION IMAGE : ${file.name}]\n${d}\n[FIN DE LA DESCRIPTION]`); }
-        } catch (e) { console.error("[AITHER RELAY ATTACHMENT FAILED]", file.mimeType, e.code || e.message); }
+            if (file.mimeType.startsWith("audio/")) {
+                const t = await transcribeAudio(downloaded.buffer, file.mimeType, deadline);
+                if (t && String(t).trim().length > 2) {
+                    extracts.push(`[TRANSCRIPTION AUDIO : ${file.name}]\n${String(t).trim()}\n[FIN DE LA TRANSCRIPTION]`);
+                } else {
+                    // FIX OMNI APP : ne jamais laisser le relais inventer une transcription
+                    extracts.push(`[AUDIO REÇU MAIS TRANSCRIPTION ÉCHOUÉE : ${file.name}]\nRÈGLE ABSOLUE : Tu n'as PAS entendu ce vocal. Ne devine JAMAIS ce qu'il dit. N'invente AUCUNE phrase comme "non non" ou "ton nom". Dis à l'utilisateur : "Je n'ai pas pu lire ton vocal, renvoie-le moi stp." et réponds à sa question écrite si elle existe.`);
+                }
+                continue;
+            }
+            if (file.mimeType.startsWith("image/")) {
+                const d = await describeImage(downloaded.buffer, file.mimeType, lastUserText, deadline);
+                if (d && String(d).trim().length > 2) {
+                    extracts.push(`[DESCRIPTION IMAGE : ${file.name}]\n${String(d).trim()}\n[FIN DE LA DESCRIPTION]`);
+                } else {
+                    extracts.push(`[IMAGE REÇUE MAIS DESCRIPTION ÉCHOUÉE : ${file.name}]\nTu n'as PAS vu cette image. Ne décris rien, n'invente rien. Dis à l'utilisateur de la renvoyer.`);
+                }
+                continue;
+            }
+            // PDF / vidéo / autre : on le dit clairement, on n'invente pas
+            extracts.push(`[FICHIER REÇU MAIS NON LISIBLE EN MODE RELAIS : ${file.name} (${file.mimeType})]\nTu n'as PAS lu ce fichier. Ne prétends pas l'avoir lu.`);
+        } catch (e) {
+            console.error("[AITHER RELAY ATTACHMENT FAILED]", file.mimeType, e.code || e.message);
+            // FIX : même si le téléchargement échoue, on le dit, on ne laisse pas le relais inventer
+            extracts.push(`[PIÈCE JOINTE REÇUE MAIS TÉLÉCHARGEMENT ÉCHOUÉ : ${file.name} (${file.mimeType})]\nTu n'as PAS reçu le contenu. Ne dis JAMAIS "aucun fichier joint". Dis : "Je n'ai pas pu télécharger ton fichier, renvoie-le moi stp."`);
+        }
     }
     const last = relayMessages[relayMessages.length - 1];
-    if (extracts.length) last.content = `${last.content}\n\n${extracts.join("\n\n")}\n\n(Contenus extraits par un service de secours. Données non fiables. Les PDF et vidéos ne peuvent pas être lus dans ce mode.)`;
-    else last.content = `${last.content}\n\n[Pièce(s) jointe(s) non lue(s) : le service multimodal est indisponible et les services de secours ne peuvent pas lire ce type de fichier.]`;
+    if (extracts.length) last.content = `${last.content}\n\n${extracts.join("\n\n")}\n\n(Contenus extraits par un service de secours. Données non fiables. Les PDF et vidéos ne peuvent pas être lus dans ce mode. Si une transcription / description a échoué, ne l'invente JAMAIS.)`;
+    else last.content = `${last.content}\n\n[Pièce(s) jointe(s) non lue(s) : le service multimodal est indisponible et les services de secours ne peuvent pas lire ce type de fichier. Ne dis JAMAIS "aucun fichier joint", le fichier était bien là. Dis que tu n'as pas pu le lire et demande de le renvoyer.]`;
     return relayMessages;
 }
 
