@@ -2284,12 +2284,13 @@ function initializeWebSearch() {
 
 
 /* =====================================================
-   29. VOICE INPUT - ENVOI VOCAL VRAI
+   29. VOICE INPUT - ENVOI VOCAL VRAI - FIX COUPE
 ===================================================== */
 
 let mediaRecorder = null;
 let audioChunks = [];
 let isRecordingVoice = false;
+let recordingStartTime = 0;
 
 function initializeVoiceInput() {
     if (!DOM.microphoneButton) return;
@@ -2310,6 +2311,7 @@ async function startVoiceRecording() {
         mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
         audioChunks = [];
         isRecordingVoice = true;
+        recordingStartTime = Date.now();
 
         mediaRecorder.ondataavailable = (e) => {
             if (e.data && e.data.size > 0) {
@@ -2317,9 +2319,10 @@ async function startVoiceRecording() {
             }
         };
 
-        mediaRecorder.start();
+        // 250 = on récupère des morceaux toutes les 250ms, sinon ça se perd
+        mediaRecorder.start(250);
         DOM.microphoneButton?.classList.add("active", "recording");
-        showToast("🎤 Enregistrement... Re-clique pour envoyer.");
+        showToast("🎤 Enregistrement... Parle maintenant, re-clique pour envoyer.");
     } catch (error) {
         console.error("[AITHER VOICE]", error);
         isRecordingVoice = false;
@@ -2330,38 +2333,44 @@ async function startVoiceRecording() {
 async function stopAndSendVoice() {
     if (!mediaRecorder || !isRecordingVoice) return;
 
+    const duration = Date.now() - recordingStartTime;
     isRecordingVoice = false;
     DOM.microphoneButton?.classList.remove("active", "recording");
 
     const recorderToStop = mediaRecorder;
     const streamToStop = mediaRecorder.stream;
 
+    // Si tu as parlé moins de 1 seconde, c'est normal que OMNI entende rien
+    if (duration < 1000) {
+        showToast("Parle plus longtemps, au moins 1 seconde.");
+        // On continue quand même, mais on prévient
+    }
+
     recorderToStop.onstop = async () => {
         try {
-            const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+            // On attend 200ms pour que le dernier morceau arrive
+            await new Promise(r => setTimeout(r, 200));
 
-            if (audioBlob.size < 1000) {
-                showToast("Vocal trop court.");
+            const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+            console.log("[AITHER VOICE] Taille:", audioBlob.size, "Durée:", duration + "ms");
+
+            if (audioBlob.size < 2000) {
+                showToast("Vocal trop court ou vide. Recommence en parlant plus fort et plus longtemps.");
                 return;
             }
 
-            // On transforme le vocal en File, comme une pièce jointe normale
             const voiceFile = new File(
                 [audioBlob],
                 `vocal-${Date.now()}.webm`,
                 { type: "audio/webm" }
             );
 
-            // 1. On le met dans AITHER.attachments, comme tes images
             AITHER.attachments.push(voiceFile);
 
-            // 2. On met un texte par défaut si l'input est vide
             if (DOM.promptInput && !DOM.promptInput.value.trim()) {
                 DOM.promptInput.value = "Écoute ce vocal et réponds à ma question.";
             }
 
-            // 3. On appelle TON sendMessage() déjà existant
-            // Lui va appeler uploadAttachments() -> Supabase -> api/chat.js
             await sendMessage();
 
         } catch (error) {
@@ -2377,10 +2386,13 @@ async function stopAndSendVoice() {
     };
 
     try {
-        recorderToStop.stop();
+        // FIX : on force à envoyer le dernier morceau avant de stopper
+        if (recorderToStop.state !== "inactive") {
+            recorderToStop.requestData();
+            recorderToStop.stop();
+        }
     } catch (error) {
         console.error("[AITHER VOICE STOP]", error);
-        isRecordingVoice = false;
         mediaRecorder = null;
         if (streamToStop) {
             streamToStop.getTracks().forEach((t) => t.stop());
