@@ -65,25 +65,30 @@ const AITHER_MODELS = {
 };
 
 const GEMINI_TEXT_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-    "gemini-2.0-flash-lite"
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3-flash-preview"
 ];
 
 const GEMINI_AUDIO_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash"
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash"
 ];
 
 const GEMINI_IMAGE_MODELS = [
-    "gemini-2.5-flash-image",
-    "gemini-2.0-flash-preview-image-generation",
-    "imagen-4.0-generate-001",
-    "imagen-3.0-generate-002"
+  "gemini-2.5-flash-image",
+  "gemini-3-pro-image-preview",
+  "imagen-4.0-generate-001",
+  "imagen-3.0-generate-002"
 ];
 
-const CLASSIFIER_MODEL = "gemini-2.5-flash-lite";
+const CLASSIFIER_MODEL = "gemini-3.5-flash-lite";
 
 const OPENROUTER_TEXT_MODELS = [
     "deepseek/deepseek-chat-v3.1:free",
@@ -122,7 +127,7 @@ const CLOUDFLARE_IMAGE_MODELS = [
 
 const POLLINATIONS_MODELS = { default: "flux", logo: "gptimage" };
 
-const TEXT_RELAY_ORDER = ["gemini", "groq", "openrouter", "huggingface", "replicate"];
+const TEXT_RELAY_ORDER = ["gemini", "openrouter", "huggingface", "replicate"];
 const IMAGE_RELAY_ORDER = ["replicate", "gemini", "cloudflare", "huggingface", "pollinations"];
 
 const SUPPORTED_MIME_TYPES = new Set([
