@@ -47,4 +47,4 @@ cancel_url: `${process.env.APP_URL}/payment-cancel`
     } catch (error) {
         return res.status(500).json({ error: "Erreur serveur." });
     }
-}
+} 
