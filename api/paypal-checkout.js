@@ -1,10 +1,10 @@
 export default async function handler(req, res) {
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
-    const { planId } = req.body; // "PRO" ou "ULTRA"
+    const { planId, userId } = req.body; // <-- Ajout de userId
     const paypalPlanId = planId === "PRO" ? process.env.PAYPAL_PLAN_PRO_ID : process.env.PAYPAL_PLAN_ULTRA_ID;
 
-    if (!paypalPlanId) return res.status(400).json({ error: "Plan PayPal introuvable. Vérifie tes variables." });
+    if (!paypalPlanId) return res.status(400).json({ error: "Plan PayPal introuvable." });
 
     try {
         const auth = Buffer.from(`${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`).toString('base64');
@@ -24,6 +24,7 @@ export default async function handler(req, res) {
             },
             body: JSON.stringify({
                 plan_id: paypalPlanId,
+                custom_id: userId, // <-- ON ENVOIE L'ID UTILISATEUR À PAYPAL ICI
                 application_context: {
                     brand_name: "AITHER",
                     locale: "fr-FR",
@@ -41,7 +42,6 @@ export default async function handler(req, res) {
         if (approveLink) {
             return res.status(200).json({ success: true, url: approveLink.href });
         } else {
-            console.error("[PAYPAL ERROR]", subData);
             return res.status(500).json({ error: "Impossible de créer l'abonnement." });
         }
     } catch (error) {
