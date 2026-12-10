@@ -1,9 +1,7 @@
 // =====================================================
 // api/video.js - NEXORA OMNI V1 Lite
-// Génération vidéo - Spécial Vidéo + petits trucs
-// OMNI V1 ne génère PAS de vidéo, c'est Lite qui s'en occupe
-// L'IA CHOISIT SEULE le modèle, peu importe le plan
-// Le plan = juste combien de vidéos par jour
+// ADAPTÉ à ton webhook PayPal qui fonctionne déjà
+// Ton webhook écrit : PRO / ULTRA en MAJUSCULE dans user_plans
 // =====================================================
 
 import { createClient } from "@supabase/supabase-js";
@@ -14,23 +12,20 @@ const supabase = createClient(
 );
 
 // =====================================================
-// 1. LES 3 PLANS - Seulement la QUANTITÉ, pas le modèle
+// 1. LES 3 PLANS - EN MAJUSCULE comme ton PayPal
 // =====================================================
 const PLANS = {
-  free:  { label: "FREE",  videos_per_day: 1,   duration: 5,  quality: "720p" },
-  pro:   { label: "PRO 3$", videos_per_day: 10,  duration: 8,  quality: "1080p" },
-  ultra: { label: "ULTRA 5$", videos_per_day: 100, duration: 15, quality: "1080p" },
+  FREE:  { label: "FREE",  videos_per_day: 1,   duration: 5,  quality: "720p" },
+  PRO:   { label: "PRO 3$", videos_per_day: 10,  duration: 8,  quality: "1080p" },
+  ULTRA: { label: "ULTRA 5$", videos_per_day: 100, duration: 15, quality: "1080p" },
 };
 
 // =====================================================
-// 2. TOUS LES MODÈLES DISPONIBLES
-// L'IA va choisir parmi ceux-là
+// 2. MODÈLES
 // =====================================================
 const VIDEO_MODELS = {
   "pollinations-seedance": {
     cost: "GRATUIT",
-    quality: "bonne",
-    speed: "rapide",
     run: async (prompt, duration) => {
       const url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}?model=seedance&duration=${duration}`;
       const res = await fetch(url);
@@ -40,8 +35,6 @@ const VIDEO_MODELS = {
   },
   "replicate-minimax": {
     cost: "GRATUIT LIMITÉ",
-    quality: "très bonne",
-    speed: "moyenne",
     run: async (prompt, duration) => {
       const res = await fetch("https://api.replicate.com/v1/predictions", {
         method: "POST",
@@ -61,8 +54,6 @@ const VIDEO_MODELS = {
   },
   "replicate-wan": {
     cost: "PAYANT",
-    quality: "excellente",
-    speed: "lente",
     run: async (prompt, duration) => {
       const res = await fetch("https://api.replicate.com/v1/predictions", {
         method: "POST",
@@ -87,7 +78,6 @@ const VIDEO_MODELS = {
 // =====================================================
 function aiChooseModel(prompt) {
   const p = prompt.toLowerCase();
-
   if (
     p.includes("danse") || p.includes("dance") ||
     p.includes("combat") || p.includes("fight") ||
@@ -96,16 +86,14 @@ function aiChooseModel(prompt) {
   ) {
     return ["replicate-wan", "replicate-minimax", "pollinations-seedance"];
   }
-
   if (p.length < 30) {
     return ["pollinations-seedance", "replicate-minimax", "replicate-wan"];
   }
-
   return ["pollinations-seedance", "replicate-minimax", "replicate-wan"];
 }
 
 // =====================================================
-// 4. HANDLER PRINCIPAL
+// 4. HANDLER
 // =====================================================
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
@@ -113,15 +101,18 @@ export default async function handler(req, res) {
   if (!user_id || !prompt) return res.status(400).json({ error: "user_id et prompt requis" });
 
   try {
-    // 1. Récupère le plan, juste pour la LIMITE
-    const { data: user } = await supabase
-      .from("users")
+    // 1. Récupère le plan depuis TA table user_plans, en MAJUSCULE
+    // C'est exactement là où ton webhook PayPal écrit
+    const { data: userPlan } = await supabase
+      .from("user_plans")
       .select("plan")
       .eq("user_id", user_id)
       .single();
 
-    const planName = user?.plan || "free";
-    const plan = PLANS[planName] || PLANS.free;
+    // Si pas de plan, c'est FREE
+    // On normalise en MAJUSCULE pour être sûr
+    const planName = (userPlan?.plan || "FREE").toUpperCase();
+    const plan = PLANS[planName] || PLANS.FREE;
 
     // 2. Compte les vidéos d'aujourd'hui
     const today = new Date().toISOString().split("T")[0];
@@ -138,7 +129,7 @@ export default async function handler(req, res) {
         error: "LIMITE_ATTEINTE",
         model: "NEXORA OMNI V1 Lite",
         plan: planName,
-        message: `Tu es en ${plan.label}, tu as déjà fait ${usedToday} vidéo(s). Passe en ${planName === "free" ? "PRO 3$" : "ULTRA 5$"} pour plus.`,
+        message: `Tu es en ${plan.label}, tu as déjà fait ${usedToday} vidéo(s). Passe en ${planName === "FREE" ? "PRO 3$" : "ULTRA 5$"} pour plus.`,
       });
     }
 
@@ -146,7 +137,7 @@ export default async function handler(req, res) {
     let cleanPrompt = prompt.replace(/\bfoot\b/gi, "soccer").replace(/\bfootball\b/gi, "soccer");
     const finalPrompt = `${cleanPrompt}, cinematic, purple and blue neon glow, AITHER style, vertical video`;
 
-    // 4. L'IA CHOISIT SEULE, peu importe si c'est FREE / PRO / ULTRA
+    // 4. L'IA CHOISIT SEULE
     const modelsToTry = aiChooseModel(prompt);
     console.log(`[OMNI LITE] L'IA a choisi : ${modelsToTry.join(" -> ")} pour : "${prompt}"`);
 
@@ -159,10 +150,8 @@ export default async function handler(req, res) {
         const model = VIDEO_MODELS[modelName];
         result = await model.run(finalPrompt, plan.duration);
         modelUsed = modelName;
-        console.log(`[OMNI LITE] Succès avec ${modelName}`);
         break;
       } catch (e) {
-        console.log(`[OMNI LITE] ${modelName} a échoué, l'IA passe au suivant`);
         lastError = e;
       }
     }
@@ -171,7 +160,7 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: "Tous les modèles ont échoué", detail: lastError?.message });
     }
 
-    // 5. Sauvegarde dans Supabase
+    // 5. Sauvegarde
     await supabase.from("videos").insert({
       user_id,
       prompt,
@@ -190,15 +179,9 @@ export default async function handler(req, res) {
     return res.status(200).json({
       success: true,
       model: "NEXORA OMNI V1 Lite",
-
-      // TEXTE AU-DESSUS DE LA VIDÉO
       caption_above: "Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",
-
       video_url: result.video_url,
-
-      // TEXTE EN-DESSOUS DE LA VIDÉO
       caption_below: "Création IA • NEXORA OMNI V1 Lite | AITHER Intelligence",
-
       provider_used: modelUsed,
       ai_chose: `L'IA a choisi ${modelUsed} toute seule pour ton prompt`,
       plan: planName,
