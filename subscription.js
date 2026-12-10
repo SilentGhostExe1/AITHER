@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — SUBSCRIPTION SYSTEM
    Plans & Subscription Interface
-   Version 2.1.1 — PayPal Integration (UserId Fix)
+   Version 2.1.2 — Refresh Fix + Event Dispatch
 ===================================================== */
 
 "use strict";
@@ -129,8 +129,15 @@
                 if (data?.success) {
                     this.currentPlan = String(data.plan || "FREE").toUpperCase();
                     this.pendingPlan = data.pendingPlan || null;
+                    
                     if (AITHER.profile) AITHER.profile.plan = this.currentPlan;
                     this.renderPlans();
+
+                    // FIX : On avertit toute l'application que le plan a changé
+                    // pour qu'elle mette à jour la barre latérale (Forfait ULTRA)
+                    window.dispatchEvent(new CustomEvent("aither:plan-updated", {
+                        detail: { plan: this.currentPlan }
+                    }));
                 }
             } catch (e) {
                 console.warn("[AITHER Subscription] refresh failed:", e?.message);
@@ -172,7 +179,6 @@
                 }
 
                 // 2. GESTION DE PAYPAL (PRO et ULTRA)
-                // On récupère l'ID utilisateur (depuis AITHER.profile ou la session)
                 const userId = AITHER.profile?.id;
                 
                 if (!userId) {
@@ -182,7 +188,6 @@
                 const res = await fetch("/api/paypal-checkout", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    // <-- CORRECTION ICI : On envoie userId à PayPal -->
                     body: JSON.stringify({ planId, userId }) 
                 });
 
@@ -191,7 +196,6 @@
                 if (data.success && data.url) {
                     this.status = { type: "info", message: "Redirection vers PayPal..." };
                     this.renderPlans();
-                    // Redirection immédiate vers PayPal
                     window.location.href = data.url;
                 } else {
                     throw new Error(data.error || "Impossible de contacter PayPal.");
@@ -509,6 +513,13 @@
             this.modal.classList.remove("active");
             document.body.style.overflow = "";
         }
+    };
+
+    // =====================================================
+    // FIX : Alias pour que le bouton "Actualiser" de Settings marche
+    // =====================================================
+    Subscription.refresh = function() {
+        return this.refreshCurrentPlan();
     };
 
     AITHER.Subscription = Subscription;
