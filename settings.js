@@ -26,7 +26,7 @@ window.AITHER.Settings = (() => {
         versionUrl: "/version.json",
         checkEveryMs: 5 * 60 * 1000,
         supportEmail: "hello.aithergroup@gmail.com",
-        supportUrl: "./support.html",
+        supportUrl: "./help.html",
         termsUrl: "./terms.html",
         privacyUrl: "./privacy.html",
         whatsappNumber: "18096941434",
