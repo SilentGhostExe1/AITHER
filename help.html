@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#090a0d">
+<title>Centre d’assistance — AITHER</title>
+<meta name="description" content="Aide, questions fréquentes et contact de l’équipe AITHER.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#090a0d; --panel:#101218; --panel2:#161923; --line:#252a38;
+  --text:#e8eaf1; --muted:#9aa1b4; --violet:#9b8cff; --blue:#58a6ff;
+  --focus:#c4bbff; --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:92px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:400 16px/1.72 "DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-underline-offset:3px}
+a:hover{color:#8fc3ff}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--panel2);color:var(--text);
+  padding:10px 14px;border-radius:8px;z-index:50}
+.skip:focus{left:12px}
+
+.neon{height:2px;background:linear-gradient(90deg,transparent,var(--violet),var(--blue),transparent);
+  box-shadow:0 0 22px 1px rgba(125,135,255,.55)}
+
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+
+.topbar{position:sticky;top:0;z-index:20;background:rgba(9,10,13,.88);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:62px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;
+  font:700 18px/1 "Space Grotesk","DM Sans",sans-serif;letter-spacing:.06em}
+.brand svg{width:26px;height:26px;color:var(--violet)}
+.nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.nav a{color:var(--muted);text-decoration:none;padding:8px 12px;border-radius:10px;font-weight:500;font-size:15px}
+.nav a:hover{color:var(--text);background:var(--panel2)}
+.nav a[aria-current="page"]{color:var(--text);background:var(--panel2)}
+.nav .back{border:1px solid var(--line);color:var(--text);margin-left:6px}
+
+.page-head{padding-top:56px;padding-bottom:8px}
+.page-head h1{margin:0 0 14px;font:600 clamp(2rem,5vw,3.1rem)/1.1 "Space Grotesk","DM Sans",sans-serif;
+  letter-spacing:-.02em}
+.page-head .lead{margin:0;max-width:62ch;color:var(--muted);font-size:1.08rem}
+.page-head .meta{margin:18px 0 0;color:var(--muted);font-size:.92rem}
+
+.legal{display:grid;grid-template-columns:250px minmax(0,1fr);gap:56px;padding-top:36px;padding-bottom:90px}
+.toc{align-self:start;position:sticky;top:88px;border:1px solid var(--line);
+  border-radius:var(--radius);background:var(--panel);padding:6px 6px 8px}
+.toc summary{cursor:pointer;list-style:none;padding:10px 12px;font-weight:600;font-size:.95rem}
+.toc summary::-webkit-details-marker{display:none}
+.toc ol{list-style:none;margin:0;padding:0}
+.toc a{display:block;padding:7px 12px;border-radius:9px;color:var(--muted);text-decoration:none;
+  font-size:.92rem;line-height:1.4}
+.toc a:hover{color:var(--text);background:var(--panel2)}
+.toc a.active{color:var(--text);background:var(--panel2);box-shadow:inset 2px 0 0 var(--violet)}
+
+.doc{max-width:70ch;min-width:0}
+.doc section{padding:6px 0 18px}
+.doc h2{margin:34px 0 12px;font:600 1.45rem/1.25 "Space Grotesk","DM Sans",sans-serif;letter-spacing:-.01em}
+.doc h3{margin:22px 0 8px;font:600 1.05rem/1.4 "DM Sans",sans-serif;color:var(--text)}
+.doc p{margin:0 0 14px}
+.doc ul,.doc ol.plain{margin:0 0 16px;padding-left:1.25rem}
+.doc li{margin:0 0 8px}
+.doc li::marker{color:var(--violet)}
+.doc strong{font-weight:600}
+.note{margin:18px 0;padding:14px 16px;border-left:3px solid var(--violet);background:var(--panel);
+  border-radius:0 var(--radius) var(--radius) 0;color:var(--text)}
+.note p{margin:0}
+.table-wrap{overflow-x:auto;margin:16px 0 20px;border:1px solid var(--line);border-radius:var(--radius)}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.94rem}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--panel);font-weight:600;color:var(--text)}
+tr:last-child td{border-bottom:0}
+td{color:var(--muted)}
+td:first-child{color:var(--text);font-weight:500}
+
+.site-footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);font-size:.92rem}
+.site-footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between}
+.site-footer nav{display:flex;flex-wrap:wrap;gap:6px 18px}
+.site-footer a{color:var(--muted)}
+.site-footer a:hover{color:var(--text)}
+
+/* Centre d'assistance */
+.search{margin-top:26px;position:relative;max-width:560px}
+.search input{width:100%;padding:15px 16px 15px 46px;border-radius:14px;border:1px solid var(--line);
+  background:var(--panel);color:var(--text);font:inherit}
+.search input::placeholder{color:var(--muted)}
+.search svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--muted)}
+
+.contact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:34px 0 10px}
+.contact-card{border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:22px}
+.contact-card h2{margin:0 0 6px;font:600 1.2rem/1.3 "Space Grotesk","DM Sans",sans-serif}
+.contact-card p{margin:0 0 16px;color:var(--muted)}
+.btn{display:inline-block;padding:11px 18px;border-radius:12px;font-weight:600;text-decoration:none;
+  border:1px solid var(--line);color:var(--text);background:var(--panel2)}
+.btn:hover{color:var(--text);border-color:#3a4157}
+.btn.primary{border-color:transparent;color:#0b0c12;
+  background:linear-gradient(90deg,var(--violet),var(--blue))}
+.btn.primary:hover{color:#0b0c12;filter:brightness(1.08)}
+.contact-card .detail{display:block;margin-top:12px;color:var(--muted);font-size:.9rem}
+
+.help-body{padding:28px 0 90px}
+.help-body .wrap{max-width:860px}
+.group{margin-top:40px}
+.group h2{margin:0 0 14px;font:600 1.4rem/1.25 "Space Grotesk","DM Sans",sans-serif}
+.faq{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);margin:0 0 10px}
+.faq summary{cursor:pointer;list-style:none;padding:16px 48px 16px 18px;font-weight:600;position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";position:absolute;right:18px;top:50%;transform:translateY(-50%);
+  font-size:1.4rem;color:var(--violet);font-weight:500}
+.faq[open] summary::after{content:"\2212"}
+.faq[open]{background:var(--panel2)}
+.faq .answer{padding:0 18px 18px;color:var(--muted)}
+.faq .answer p{margin:0 0 12px}
+.faq .answer ul{margin:0 0 12px;padding-left:1.2rem}
+.faq .answer strong{color:var(--text)}
+.faq .answer .table-wrap{margin:8px 0 14px}
+.empty{display:none;margin:26px 0;padding:18px;border:1px dashed var(--line);border-radius:var(--radius);color:var(--muted)}
+.checklist{margin:12px 0 0;padding-left:1.2rem;color:var(--muted)}
+.checklist li{margin:0 0 6px}
+
+@media (max-width:899px){
+  .legal{grid-template-columns:minmax(0,1fr);gap:20px;padding-top:24px}
+  .toc{position:static}
+  .contact{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .topbar .wrap{gap:8px}
+  .nav{flex-wrap:nowrap;gap:0}
+  .nav a{padding:7px 7px;font-size:13px;white-space:nowrap}
+  .brand span{display:none}
+  .page-head{padding-top:36px}
+  .nav .back{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<div class="neon" aria-hidden="true"></div>
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AITHER, accueil"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 3L37 34H29L20 17L11 34H3L20 3Z" fill="currentColor"/><path d="M14 27H26" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><span>AITHER</span></a>
+    <nav class="nav" aria-label="Pages d’information"><a href="help.html" aria-current="page">Assistance</a><a href="terms.html">Conditions</a><a href="privacy.html">Confidentialité</a><a class="back" href="/" aria-label="Retour à l’application">Retour</a></nav>
+  </div>
+</header>
+<main id="contenu">
+<div class="wrap page-head">
+  <h1>Centre d’assistance</h1>
+  <p class="lead">Trouvez une réponse en quelques secondes, ou écrivez directement à l’équipe AITHER.</p>
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"/><path d="M16 16L21 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <input id="q" type="search" placeholder="Rechercher dans l’aide…" aria-label="Rechercher dans l’aide" autocomplete="off">
+  </div>
+</div>
+<div class="wrap">
+  <div class="contact">
+    <div class="contact-card">
+      <h2>Écrire par e-mail</h2>
+      <p>Pour un problème de compte, de paiement ou une demande liée à vos données.</p>
+      <a class="btn primary" href="mailto:hello.aithergroup@gmail.com?subject=Assistance%20AITHER">Envoyer un e-mail</a>
+      <span class="detail">hello.aithergroup@gmail.com</span>
+    </div>
+    <div class="contact-card">
+      <h2>Écrire sur WhatsApp</h2>
+      <p>Pour une question rapide, ou pour discuter avec nos bots.</p>
+      <a class="btn primary" href="https://wa.me/18096941434?text=Bonjour%20AITHER%2C%20j%27ai%20besoin%20d%27aide" target="_blank" rel="noopener">Ouvrir WhatsApp</a>
+      <span class="detail">+1 809-694-1434</span>
+    </div>
+  </div>
+</div>
+<div class="help-body"><div class="wrap">
+<section class="group"><h2>Compte et connexion</h2><details class="faq"><summary>Comment créer un compte ?</summary><div class="answer"><p>Sur l’écran de connexion, créez votre compte avec votre adresse e-mail. Si un message de confirmation vous est envoyé, ouvrez-le pour activer le compte. Pensez à regarder dans les courriers indésirables.</p></div></details><details class="faq"><summary>J’ai oublié mon mot de passe</summary><div class="answer"><p>Utilisez le lien de réinitialisation sur l’écran de connexion. S’il n’apparaît pas ou si le message n’arrive pas, écrivez-nous à <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a> depuis l’adresse de votre compte.</p></div></details><details class="faq"><summary>Mes conversations ont disparu</summary><div class="answer"><p>L’historique affiché dans l’application est enregistré sur votre appareil. Il peut donc être absent si vous changez d’appareil, de navigateur, ou si vous videz les données du navigateur.</p></div></details><details class="faq"><summary>Comment supprimer une conversation ou mon compte ?</summary><div class="answer"><p><strong>Une conversation :</strong> dans l’historique, faites un clic droit ou un appui long sur la conversation, puis confirmez.</p><p><strong>Votre compte :</strong> écrivez-nous à <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a> depuis l’adresse du compte. Nous traitons la demande et supprimons vos données.</p></div></details><details class="faq"><summary>Comment installer AITHER sur mon téléphone ?</summary><div class="answer"><p>Ouvrez les <strong>Paramètres</strong>, puis <strong>Installer AITHER</strong>. Si l’option n’est pas disponible, utilisez le menu de votre navigateur et choisissez « Ajouter à l’écran d’accueil ».</p></div></details></section>
+<section class="group"><h2>Modèles et formules</h2><details class="faq"><summary>Quelle est la différence entre NEXORA ONE et NEXORA OMNI V1 ?</summary><div class="answer"><div class="table-wrap"><table>
+<thead><tr><th>Fonction</th><th>NEXORA ONE</th><th>NEXORA OMNI V1</th></tr></thead>
+<tbody>
+<tr><td>Conversation, rédaction, code</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>Fichiers, images, audio, vidéo</td><td>Non</td><td>Oui</td></tr>
+<tr><td>Messages vocaux</td><td>Non</td><td>Oui</td></tr>
+<tr><td>Recherche web</td><td>Non</td><td>Oui</td></tr>
+<tr><td>Génération d’images</td><td>Non</td><td>Oui</td></tr>
+</tbody></table></div></div></details><details class="faq"><summary>Que contient chaque formule ?</summary><div class="answer"><ul><li><strong>FREE :</strong> NEXORA ONE.</li><li><strong>PRO et ULTRA :</strong> NEXORA OMNI V1, pièces jointes, messages vocaux, recherche web et génération d’images, avec des limites plus larges.</li></ul><p>Les prix et les limites sont affichés dans <strong>Abonnement et crédits</strong>.</p></div></details><details class="faq"><summary>Comment passer à PRO ou ULTRA ?</summary><div class="answer"><p>Ouvrez votre profil, puis <strong>Abonnement et crédits</strong> (ou <strong>Découvrir les offres</strong> dans le menu). Le paiement se fait par PayPal.</p></div></details><details class="faq"><summary>J’ai payé mais ma formule n’a pas changé</summary><div class="answer"><p>Attendez quelques minutes, puis fermez et rouvrez l’application. Si rien ne change, écrivez-nous à <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a> avec l’adresse e-mail du compte et la référence de la transaction PayPal.</p></div></details><details class="faq"><summary>Comment annuler mon abonnement ?</summary><div class="answer"><p>Annulez le paiement automatique depuis votre compte PayPal. Vous gardez votre formule jusqu’à la fin de la période déjà payée.</p></div></details></section>
+<section class="group"><h2>Fonctions</h2><details class="faq"><summary>Comment générer une image ?</summary><div class="answer"><p>Choisissez <strong>NEXORA OMNI V1</strong> (formule PRO ou ULTRA), puis décrivez simplement ce que vous voulez : « Crée un logo futuriste pour mon café », « Dessine un chat astronaute ». Précisez le style, les couleurs et le texte à écrire. Sous l’image, utilisez les boutons pour la télécharger ou la partager.</p></div></details><details class="faq"><summary>Comment envoyer un fichier ?</summary><div class="answer"><p>Appuyez sur le bouton <strong>+</strong>. Vous pouvez joindre jusqu’à 5 fichiers de 10 Mo chacun.</p><ul><li><strong>Lus directement :</strong> images, PDF, audio, vidéo, fichiers texte et de code.</li><li><strong>Non lus :</strong> Word, Excel, PowerPoint et archives. Exportez-les en PDF ou en texte, puis renvoyez-les.</li></ul></div></details><details class="faq"><summary>Comment envoyer un message vocal ?</summary><div class="answer"><p>Avec NEXORA OMNI V1, appuyez une fois sur le micro pour enregistrer, puis une seconde fois pour envoyer. L’enregistrement s’arrête seul après 3 minutes. Autorisez l’accès au microphone si votre navigateur le demande.</p></div></details><details class="faq"><summary>Comment utiliser la recherche web ?</summary><div class="answer"><p>Avec NEXORA OMNI V1, activez le bouton <strong>Rechercher</strong> avant d’envoyer votre question. Il s’active et se désactive d’un appui. Les sources utilisées apparaissent sous la réponse.</p></div></details><details class="faq"><summary>Comment utiliser les bots sur WhatsApp ?</summary><div class="answer"><p>Écrivez-nous sur WhatsApp au <a href="https://wa.me/18096941434">+1 809-694-1434</a>. Les messages WhatsApp passent par les serveurs de Meta, comme toute conversation WhatsApp.</p></div></details></section>
+<section class="group"><h2>Messages d’erreur</h2><details class="faq"><summary>« Tous les services sont momentanément indisponibles »</summary><div class="answer"><p>Les services d’IA derrière AITHER sont saturés ou en panne. Attendez quelques instants et renvoyez votre message. Si cela dure, écrivez-nous.</p></div></details><details class="faq"><summary>« Limite atteinte » ou « Trop de requêtes »</summary><div class="answer"><p>Vous avez envoyé beaucoup de messages en peu de temps, ou atteint votre limite quotidienne. Patientez un moment ou passez à une formule plus large.</p></div></details><details class="faq"><summary>« …nécessite un abonnement PRO ou ULTRA »</summary><div class="answer"><p>La fonction demandée (NEXORA OMNI V1, fichiers, recherche web ou images) est réservée aux formules PRO et ULTRA. Ouvrez <strong>Abonnement et crédits</strong> pour voir les offres.</p></div></details><details class="faq"><summary>« Session invalide » ou « Votre session a expiré »</summary><div class="answer"><p>Reconnectez-vous : ouvrez votre profil, déconnectez-vous, puis connectez-vous de nouveau.</p></div></details><details class="faq"><summary>Un fichier ne s’envoie pas ou la réponse est très lente</summary><div class="answer"><p>Vérifiez que le fichier fait moins de 10 Mo. Les fichiers lourds (vidéo, PDF volumineux) prennent plus de temps : essayez avec un fichier plus léger ou découpez-le.</p></div></details></section>
+<section class="group"><h2>Données et confidentialité</h2><details class="faq"><summary>Que deviennent mes conversations ?</summary><div class="answer"><p>Elles sont enregistrées pour que vous puissiez les reprendre, et traitées par nos prestataires d’IA pour produire les réponses. Tout est détaillé dans notre <a href="privacy.html">politique de confidentialité</a>.</p></div></details><details class="faq"><summary>AITHER vend-il mes données ?</summary><div class="answer"><p>Non. AITHER ne vend pas vos données et ne les utilise pas pour de la publicité.</p></div></details></section>
+
+<p class="empty" id="empty">Aucun résultat. Essayez un autre mot, ou écrivez-nous : nous vous répondrons.</p>
+<section class="group" id="ecrire">
+  <h2>Pour que nous puissions vous répondre vite</h2>
+  <p style="color:var(--muted);margin:0">Quand vous nous écrivez, indiquez :</p>
+  <ul class="checklist">
+    <li>l’adresse e-mail de votre compte ;</li>
+    <li>votre appareil et votre navigateur (par exemple Android avec Chrome) ;</li>
+    <li>ce que vous essayiez de faire, et le modèle choisi ;</li>
+    <li>le message d’erreur exact, avec une capture d’écran si possible ;</li>
+    <li>l’heure approximative du problème.</li>
+  </ul>
+</section>
+<p style="margin-top:34px;color:var(--muted)">Voir aussi les <a href="terms.html">conditions d’utilisation</a> et la <a href="privacy.html">politique de confidentialité</a>.</p>
+</div></div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 AITHER Intelligence</span>
+    <nav aria-label="Liens utiles"><a href="help.html">Assistance</a><a href="terms.html">Conditions</a><a href="privacy.html">Confidentialité</a><a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a></nav>
+  </div>
+</footer>
+<script>
+(function(){
+  var input=document.getElementById('q');
+  var items=[].slice.call(document.querySelectorAll('.faq'));
+  var groups=[].slice.call(document.querySelectorAll('.group'));
+  var empty=document.getElementById('empty');
+  function norm(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+  input.addEventListener('input',function(){
+    var q=norm(input.value.trim());
+    var shown=0;
+    items.forEach(function(it){
+      var hit=!q||norm(it.textContent).indexOf(q)!==-1;
+      it.style.display=hit?'':'none';
+      if(hit){shown++;}
+      if(q&&hit){it.open=true;}else if(!q){it.open=false;}
+    });
+    groups.forEach(function(g){
+      var any=[].slice.call(g.querySelectorAll('.faq')).some(function(f){return f.style.display!=='none';});
+      g.style.display=any?'':'none';
+    });
+    empty.style.display=shown?'none':'block';
+  });
+})();
+</script>
+</body>
+</html>

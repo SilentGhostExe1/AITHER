@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#090a0d">
+<title>Conditions d’utilisation — AITHER</title>
+<meta name="description" content="Les règles qui encadrent l’utilisation d’AITHER, de ses modèles NEXORA et de ses bots WhatsApp.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#090a0d; --panel:#101218; --panel2:#161923; --line:#252a38;
+  --text:#e8eaf1; --muted:#9aa1b4; --violet:#9b8cff; --blue:#58a6ff;
+  --focus:#c4bbff; --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:92px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:400 16px/1.72 "DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-underline-offset:3px}
+a:hover{color:#8fc3ff}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:-999px;top:8px;background:var(--panel2);color:var(--text);
+  padding:10px 14px;border-radius:8px;z-index:50}
+.skip:focus{left:12px}
+
+.neon{height:2px;background:linear-gradient(90deg,transparent,var(--violet),var(--blue),transparent);
+  box-shadow:0 0 22px 1px rgba(125,135,255,.55)}
+
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+
+.topbar{position:sticky;top:0;z-index:20;background:rgba(9,10,13,.88);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:62px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;
+  font:700 18px/1 "Space Grotesk","DM Sans",sans-serif;letter-spacing:.06em}
+.brand svg{width:26px;height:26px;color:var(--violet)}
+.nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.nav a{color:var(--muted);text-decoration:none;padding:8px 12px;border-radius:10px;font-weight:500;font-size:15px}
+.nav a:hover{color:var(--text);background:var(--panel2)}
+.nav a[aria-current="page"]{color:var(--text);background:var(--panel2)}
+.nav .back{border:1px solid var(--line);color:var(--text);margin-left:6px}
+
+.page-head{padding-top:56px;padding-bottom:8px}
+.page-head h1{margin:0 0 14px;font:600 clamp(2rem,5vw,3.1rem)/1.1 "Space Grotesk","DM Sans",sans-serif;
+  letter-spacing:-.02em}
+.page-head .lead{margin:0;max-width:62ch;color:var(--muted);font-size:1.08rem}
+.page-head .meta{margin:18px 0 0;color:var(--muted);font-size:.92rem}
+
+.legal{display:grid;grid-template-columns:250px minmax(0,1fr);gap:56px;padding-top:36px;padding-bottom:90px}
+.toc{align-self:start;position:sticky;top:88px;border:1px solid var(--line);
+  border-radius:var(--radius);background:var(--panel);padding:6px 6px 8px}
+.toc summary{cursor:pointer;list-style:none;padding:10px 12px;font-weight:600;font-size:.95rem}
+.toc summary::-webkit-details-marker{display:none}
+.toc ol{list-style:none;margin:0;padding:0}
+.toc a{display:block;padding:7px 12px;border-radius:9px;color:var(--muted);text-decoration:none;
+  font-size:.92rem;line-height:1.4}
+.toc a:hover{color:var(--text);background:var(--panel2)}
+.toc a.active{color:var(--text);background:var(--panel2);box-shadow:inset 2px 0 0 var(--violet)}
+
+.doc{max-width:70ch;min-width:0}
+.doc section{padding:6px 0 18px}
+.doc h2{margin:34px 0 12px;font:600 1.45rem/1.25 "Space Grotesk","DM Sans",sans-serif;letter-spacing:-.01em}
+.doc h3{margin:22px 0 8px;font:600 1.05rem/1.4 "DM Sans",sans-serif;color:var(--text)}
+.doc p{margin:0 0 14px}
+.doc ul,.doc ol.plain{margin:0 0 16px;padding-left:1.25rem}
+.doc li{margin:0 0 8px}
+.doc li::marker{color:var(--violet)}
+.doc strong{font-weight:600}
+.note{margin:18px 0;padding:14px 16px;border-left:3px solid var(--violet);background:var(--panel);
+  border-radius:0 var(--radius) var(--radius) 0;color:var(--text)}
+.note p{margin:0}
+.table-wrap{overflow-x:auto;margin:16px 0 20px;border:1px solid var(--line);border-radius:var(--radius)}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.94rem}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--panel);font-weight:600;color:var(--text)}
+tr:last-child td{border-bottom:0}
+td{color:var(--muted)}
+td:first-child{color:var(--text);font-weight:500}
+
+.site-footer{border-top:1px solid var(--line);padding:30px 0 44px;color:var(--muted);font-size:.92rem}
+.site-footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between}
+.site-footer nav{display:flex;flex-wrap:wrap;gap:6px 18px}
+.site-footer a{color:var(--muted)}
+.site-footer a:hover{color:var(--text)}
+
+/* Centre d'assistance */
+.search{margin-top:26px;position:relative;max-width:560px}
+.search input{width:100%;padding:15px 16px 15px 46px;border-radius:14px;border:1px solid var(--line);
+  background:var(--panel);color:var(--text);font:inherit}
+.search input::placeholder{color:var(--muted)}
+.search svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--muted)}
+
+.contact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:34px 0 10px}
+.contact-card{border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:22px}
+.contact-card h2{margin:0 0 6px;font:600 1.2rem/1.3 "Space Grotesk","DM Sans",sans-serif}
+.contact-card p{margin:0 0 16px;color:var(--muted)}
+.btn{display:inline-block;padding:11px 18px;border-radius:12px;font-weight:600;text-decoration:none;
+  border:1px solid var(--line);color:var(--text);background:var(--panel2)}
+.btn:hover{color:var(--text);border-color:#3a4157}
+.btn.primary{border-color:transparent;color:#0b0c12;
+  background:linear-gradient(90deg,var(--violet),var(--blue))}
+.btn.primary:hover{color:#0b0c12;filter:brightness(1.08)}
+.contact-card .detail{display:block;margin-top:12px;color:var(--muted);font-size:.9rem}
+
+.help-body{padding:28px 0 90px}
+.help-body .wrap{max-width:860px}
+.group{margin-top:40px}
+.group h2{margin:0 0 14px;font:600 1.4rem/1.25 "Space Grotesk","DM Sans",sans-serif}
+.faq{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);margin:0 0 10px}
+.faq summary{cursor:pointer;list-style:none;padding:16px 48px 16px 18px;font-weight:600;position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";position:absolute;right:18px;top:50%;transform:translateY(-50%);
+  font-size:1.4rem;color:var(--violet);font-weight:500}
+.faq[open] summary::after{content:"\2212"}
+.faq[open]{background:var(--panel2)}
+.faq .answer{padding:0 18px 18px;color:var(--muted)}
+.faq .answer p{margin:0 0 12px}
+.faq .answer ul{margin:0 0 12px;padding-left:1.2rem}
+.faq .answer strong{color:var(--text)}
+.faq .answer .table-wrap{margin:8px 0 14px}
+.empty{display:none;margin:26px 0;padding:18px;border:1px dashed var(--line);border-radius:var(--radius);color:var(--muted)}
+.checklist{margin:12px 0 0;padding-left:1.2rem;color:var(--muted)}
+.checklist li{margin:0 0 6px}
+
+@media (max-width:899px){
+  .legal{grid-template-columns:minmax(0,1fr);gap:20px;padding-top:24px}
+  .toc{position:static}
+  .contact{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .topbar .wrap{gap:8px}
+  .nav{flex-wrap:nowrap;gap:0}
+  .nav a{padding:7px 7px;font-size:13px;white-space:nowrap}
+  .brand span{display:none}
+  .page-head{padding-top:36px}
+  .nav .back{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<div class="neon" aria-hidden="true"></div>
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AITHER, accueil"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 3L37 34H29L20 17L11 34H3L20 3Z" fill="currentColor"/><path d="M14 27H26" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><span>AITHER</span></a>
+    <nav class="nav" aria-label="Pages d’information"><a href="help.html">Assistance</a><a href="terms.html" aria-current="page">Conditions</a><a href="privacy.html">Confidentialité</a><a class="back" href="/" aria-label="Retour à l’application">Retour</a></nav>
+  </div>
+</header>
+<main id="contenu">
+<div class="wrap page-head">
+  <h1>Conditions d’utilisation</h1>
+  <p class="lead">Les règles qui encadrent l’utilisation d’AITHER, de ses modèles NEXORA et de ses bots WhatsApp.</p>
+  <p class="meta">Dernière mise à jour : 10 décembre 2026</p>
+</div>
+<div class="wrap legal">
+  <details class="toc"><summary>Sommaire</summary><ol><li><a href="#objet">1. Objet et acceptation</a></li><li><a href="#service">2. Le service</a></li><li><a href="#compte">3. Votre compte</a></li><li><a href="#formules">4. Formules, limites et paiement</a></li><li><a href="#usages-interdits">5. Ce qui est interdit</a></li><li><a href="#contenus">6. Vos contenus et les réponses de l’IA</a></li><li><a href="#limites-ia">7. Les limites de l’intelligence artificielle</a></li><li><a href="#disponibilite">8. Disponibilité du service</a></li><li><a href="#suspension">9. Suspension et fin d’accès</a></li><li><a href="#responsabilite">10. Limitation de responsabilité</a></li><li><a href="#tiers">11. Services tiers</a></li><li><a href="#droit">12. Droit applicable et litiges</a></li><li><a href="#changements">13. Modifications des conditions</a></li><li><a href="#contact">14. Nous contacter</a></li></ol></details>
+  <article class="doc">
+<section id="objet"><h2>1. Objet et acceptation</h2>
+<p>Ces conditions encadrent l’utilisation de l’application AITHER, de ses modèles d’intelligence artificielle (NEXORA ONE, NEXORA OMNI V1 et les modèles que nous ajouterons) et de nos bots WhatsApp. En créant un compte ou en utilisant le service, vous acceptez ces conditions et notre <a href="privacy.html">politique de confidentialité</a>. Si vous n’êtes pas d’accord, n’utilisez pas AITHER.</p>
+</section>
+<section id="service"><h2>2. Le service</h2>
+<p>AITHER permet de discuter avec des modèles d’IA, de leur envoyer des fichiers et des messages vocaux, de rechercher sur le web et de générer des images. Les fonctions disponibles dépendent du modèle choisi et de votre formule.</p>
+<ul>
+<li><strong>NEXORA ONE :</strong> assistant de conversation, de rédaction, de programmation et de raisonnement.</li>
+<li><strong>NEXORA OMNI V1 :</strong> ajoute l’analyse de fichiers, l’audio, la recherche web et la génération d’images.</li>
+<li><strong>WhatsApp :</strong> nos bots répondent au <a href="https://wa.me/18096941434">+1 809-694-1434</a>. L’usage de WhatsApp reste soumis aux conditions de Meta.</li>
+</ul>
+<p>Nous pouvons faire évoluer, ajouter ou retirer des fonctions et des modèles.</p>
+</section>
+<section id="compte"><h2>3. Votre compte</h2>
+<ul>
+<li>Vous devez avoir au moins 13 ans, ou l’âge minimum requis dans votre pays.</li>
+<li>Les informations que vous donnez doivent être exactes.</li>
+<li>Vous protégez votre mot de passe et vous êtes responsable de l’activité de votre compte.</li>
+<li>Un compte est personnel : ne le partagez pas et n’en créez pas plusieurs pour contourner les limites.</li>
+</ul>
+</section>
+<section id="formules"><h2>4. Formules, limites et paiement</h2>
+<p>AITHER propose les formules FREE, PRO et ULTRA. FREE donne accès à NEXORA ONE. Les formules PRO et ULTRA débloquent NEXORA OMNI V1, les pièces jointes, la recherche web et la génération d’images. Les prix, les limites quotidiennes et la durée de chaque formule sont indiqués dans l’application, dans « Abonnement et crédits », au moment de la souscription.</p>
+<ul>
+<li><strong>Limites d’usage :</strong> des quotas et des limites de fréquence s’appliquent pour garder le service disponible pour tous.</li>
+<li><strong>Paiement :</strong> les abonnements sont réglés par PayPal. Votre formule est activée une fois le paiement confirmé.</li>
+<li><strong>Annulation :</strong> vous pouvez annuler à tout moment depuis votre compte PayPal. L’annulation prend effet à la fin de la période déjà payée.</li>
+<li><strong>Remboursement :</strong> sauf obligation légale contraire, une période entamée n’est pas remboursée. Si un problème de notre côté vous a empêché d’utiliser le service, écrivez-nous.</li>
+<li><strong>Changement de prix :</strong> nous vous prévenons avant qu’un nouveau prix s’applique à votre abonnement.</li>
+</ul>
+</section>
+<section id="usages-interdits"><h2>5. Ce qui est interdit</h2>
+<p>Vous vous engagez à ne pas utiliser AITHER pour :</p>
+<ul>
+<li>produire ou diffuser des contenus illégaux, haineux, harcelants, violents ou d’exploitation de mineurs ;</li>
+<li>usurper l’identité d’une personne, tromper ou escroquer autrui ;</li>
+<li>créer des logiciels malveillants, mener des cyberattaques ou obtenir un accès non autorisé à des systèmes ;</li>
+<li>envoyer des fichiers ou des données que vous n’avez pas le droit d’utiliser, ou qui contiennent des données personnelles de tiers sans leur accord ;</li>
+<li>générer des images ou des textes portant atteinte aux droits d’auteur, aux marques ou à la vie privée ;</li>
+<li>contourner les limites du service, automatiser massivement les requêtes ou perturber le fonctionnement d’AITHER ;</li>
+<li>chercher à extraire nos instructions internes ou à détourner l’IA de son fonctionnement normal.</li>
+</ul>
+</section>
+<section id="contenus"><h2>6. Vos contenus et les réponses de l’IA</h2>
+<p><strong>Vos contenus.</strong> Vous conservez vos droits sur ce que vous envoyez. Vous nous autorisez à les traiter, ainsi que nos prestataires, uniquement pour fournir le service, comme décrit dans la politique de confidentialité.</p>
+<p><strong>Les réponses de l’IA.</strong> Vous pouvez utiliser les textes, images et autres contenus générés pour vos propres besoins. Des demandes proches peuvent produire des résultats proches pour d’autres personnes, et nous ne garantissons pas qu’un contenu généré soit unique ni libre de droits. Vous êtes responsable de l’usage que vous en faites.</p>
+</section>
+<section id="limites-ia"><h2>7. Les limites de l’intelligence artificielle</h2>
+<p>Les réponses de l’IA peuvent être fausses, incomplètes ou dépassées, même quand elles semblent sûres d’elles. Vérifiez les informations importantes avant d’agir.</p>
+<div class="note"><p>AITHER ne remplace pas un médecin, un avocat, un conseiller financier ou tout autre professionnel. Pour une décision qui touche votre santé, vos droits ou votre argent, consultez un professionnel.</p></div>
+<p>Les résultats de recherche web viennent de sources tierces dont nous ne contrôlons pas le contenu.</p>
+</section>
+<section id="disponibilite"><h2>8. Disponibilité du service</h2>
+<p>Nous faisons notre possible pour que AITHER soit disponible, mais nous ne pouvons pas garantir un service sans interruption. Le service dépend de prestataires tiers : en cas de panne ou de saturation de l’un d’eux, une réponse peut être retardée, passer par un autre modèle ou échouer. Nous pouvons aussi interrompre le service pour maintenance.</p>
+</section>
+<section id="suspension"><h2>9. Suspension et fin d’accès</h2>
+<p>Vous pouvez arrêter d’utiliser AITHER et demander la suppression de votre compte à tout moment. Nous pouvons limiter, suspendre ou fermer un compte qui ne respecte pas ces conditions, qui met le service en danger ou qui est utilisé de manière frauduleuse. Quand c’est possible, nous vous prévenons et vous expliquons la raison.</p>
+</section>
+<section id="responsabilite"><h2>10. Limitation de responsabilité</h2>
+<p>Dans la mesure permise par la loi, AITHER n’est pas responsable des dommages indirects, des pertes de données, de revenus ou d’opportunités liés à l’utilisation du service, ni des décisions prises à partir des réponses de l’IA. Rien dans ces conditions n’exclut une responsabilité que la loi ne permet pas d’exclure, ni vos droits de consommateur impératifs.</p>
+</section>
+<section id="tiers"><h2>11. Services tiers</h2>
+<p>AITHER s’appuie sur des services tiers (hébergement, modèles d’IA, paiement, WhatsApp). Leur usage peut être soumis à leurs propres conditions. Nous ne sommes pas responsables de leurs actes ou de leurs interruptions.</p>
+</section>
+<section id="droit"><h2>12. Droit applicable et litiges</h2>
+<p>Ces conditions sont régies par le droit du pays dans lequel AITHER est établi, sans priver un consommateur des protections impératives de son pays de résidence. En cas de désaccord, contactez-nous d’abord à <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a> pour chercher une solution amiable.</p>
+</section>
+<section id="changements"><h2>13. Modifications des conditions</h2>
+<p>Nous pouvons modifier ces conditions. La date de dernière mise à jour figure en haut de la page. Pour un changement important, nous vous informons dans l’application. Continuer à utiliser AITHER après la mise à jour vaut acceptation des nouvelles conditions.</p>
+</section>
+<section id="contact"><h2>14. Nous contacter</h2>
+<ul>
+<li>E-mail : <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a></li>
+<li>WhatsApp : <a href="https://wa.me/18096941434">+1 809-694-1434</a></li>
+<li>Centre d’assistance : <a href="help.html">help.html</a></li>
+</ul>
+</section>
+
+  </article>
+</div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <span>© 2026 AITHER Intelligence</span>
+    <nav aria-label="Liens utiles"><a href="help.html">Assistance</a><a href="terms.html">Conditions</a><a href="privacy.html">Confidentialité</a><a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a></nav>
+  </div>
+</footer>
+<script>
+(function(){
+  var toc=document.querySelector('.toc');
+  if(toc&&window.matchMedia('(min-width:900px)').matches){toc.open=true;}
+  var links=[].slice.call(document.querySelectorAll('.toc a'));
+  var map={};
+  links.forEach(function(a){map[a.getAttribute('href').slice(1)]=a;});
+  if(!('IntersectionObserver' in window)){return;}
+  var io=new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(e.isIntersecting){
+        links.forEach(function(a){a.classList.remove('active');});
+        var a=map[e.target.id]; if(a){a.classList.add('active');}
+      }
+    });
+  },{rootMargin:'-20% 0px -70% 0px'});
+  document.querySelectorAll('.doc section[id]').forEach(function(s){io.observe(s);});
+})();
+</script>
+</body>
+</html>
