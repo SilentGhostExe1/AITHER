@@ -1,7 +1,7 @@
 /* =====================================================
    AITHER — NEXORA ONE / NEXORA OMNI V1
    Application Engine
-   Version 1.9.2
+   Version 1.9.3
 
    Supabase Authentication
    Multi-Model Integration
@@ -15,6 +15,7 @@
    UI Compatibility & Request Protection
    Home Screen On Launch & Per-Conversation Replies (1.9.1)
    FIX 1.9.2 — auto-image from chat response is now rendered
+   FIX 1.9.3 — PayPal redirect handling + Plan fetch from API
 ===================================================== */
 
 "use strict";
@@ -255,6 +256,33 @@ function safeClassToggle(element, className, enabled) {
     }
 }
 
+/* =====================================================
+   FIX 1.9.3 - GESTION DU RETOUR PAYPAL
+===================================================== */
+function checkPaymentStatus() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const paymentStatus = urlParams.get('payment');
+
+    if (paymentStatus === 'success') {
+        showToast("✅ Paiement réussi ! Votre compte a été mis à jour.");
+        // Nettoie l'URL pour ne pas garder le paramètre
+        window.history.replaceState({}, document.title, "/");
+        
+        // Force la mise à jour du plan après 1.5 seconde (le temps que le webhook termine)
+        setTimeout(() => {
+            if (window.AITHER?.Subscription?.refreshCurrentPlan) {
+                window.AITHER.Subscription.refreshCurrentPlan().then(() => {
+                    initializeProfile(); // Met à jour l'affichage (Forfait ULTRA)
+                });
+            }
+        }, 1500);
+
+    } else if (paymentStatus === 'cancel') {
+        showToast("❌ Paiement annulé. Aucun montant n'a été débité.");
+        window.history.replaceState({}, document.title, "/");
+    }
+}
+
 
 /* =====================================================
    4. MODEL UTILITIES
@@ -361,15 +389,6 @@ function syncModelCapabilities() {
 
 /* =====================================================
    5. IMAGE GENERATION DETECTION (locale, multilingue)
-   =====================================================
-   Détection LOCALE rapide — évite un aller-retour serveur
-   inutile quand la demande d'image est évidente.
-
-   Le backend (Gemini) fait la détection DEFINITIVE pour les
-   cas ambigus ou les langues exotiques (créole, arabe, etc.).
-   Si cette fonction retourne false, la demande part en chat
-   normal → le backend peut quand même détecter et renvoyer
-   une image (voir requestAIResponse + sendMessage).
 ===================================================== */
 
 function isImageGenerationRequest(prompt) {
@@ -379,19 +398,15 @@ function isImageGenerationRequest(prompt) {
 
     if (!text) return false;
 
-    // Actions visuelles explicites (dessine, draw, dessiner...)
     const directVisualAction =
         /\b(dessine|dessiner|dessinez|dessin|draw|drawing|illustrer|illustre|illustrate|peins|peindre|painting|paint)\b/i;
 
-    // Actions de création (verbes)
     const creationAction =
         /\b(génère|générer|génération|génère[- ]moi|crée|créer|création|fabrique|produis|produire|generate|generating|create|creating|make|making|fais|faire|fais[- ]moi|réalise|réaliser|conçois|concevoir|haz|hazme|hacer|crea|crear|fè|fe|fè[- ]m|fèm|ban|afl|shoot|show me|give me)\b/i;
 
-    // Sujets visuels (dans plusieurs langues)
     const visualSubject =
         /\b(image|images|imaj|illustration|illustrations|ilustración|visuel|visuels|photo|photos|foto|fotos|picture|pictures|artwork|dessin|dessins|dibujo|dibujos|logo|logos|logotipo|icône|icônes|icon|icons|icono|avatar|avatars|affiche|affiches|poster|posters|cartel|bannière|bannières|banner|banners|baner|fond d'écran|wallpaper|portrait|portraits|retrato|dessin|drawing|shar|shè|senbòl|senbol|شعار|صورة|تصميم|منشور|شعار|رسالة|标识|标志|徽标|标志|图像|图标|海报|插画)\b/i;
 
-    // Une demande explicite de dessin/illustration suffit
     if (directVisualAction.test(text)) {
         return true;
     }
@@ -1510,19 +1525,20 @@ window.addEventListener("aither:model-change", event => {
 });
 
 
+/* =====================================================
+   21. VALIDATE ATTACHMENT
+===================================================== */
+
 function validateAttachment(file) {
   const mimeType = file.type || "";
   
   const allowedTypes = [
-    // Images que tu avais déjà
     "image/jpeg",
     "image/png",
     "image/webp",
     "image/gif",
-    // Documents que tu avais déjà
     "application/pdf",
     "text/plain",
-    // VOCAL - c'est la ligne qui manquait
     "audio/webm",
     "audio/mp4",
     "audio/mpeg",
@@ -1740,15 +1756,6 @@ async function requestAIResponse(
 
     /* =====================================================
        FIX 1.9.2 — IMAGE AUTO-GÉNÉRÉE PAR LE BACKEND
-       =====================================================
-       Le backend détecte lui-même les demandes d'image
-       (via Gemini) et peut renvoyer un champ `image` dans
-       la réponse chat normal — même si app.js n'a pas su
-       classer la demande comme "génération d'image".
-
-       Sans ceci, l'image est générée côté serveur mais
-       perdue ici → l'utilisateur voit juste "Voici ton
-       logo…" sans image.
     ===================================================== */
 
     const image = data.image || {};
@@ -2043,11 +2050,6 @@ async function sendMessage() {
 
             /* =====================================================
                BRANCHE B — Chat normal
-               =====================================================
-               FIX 1.9.2 : le backend peut quand même détecter
-               une demande d'image (Gemini) et renvoyer un champ
-               `image` dans la réponse chat. On récupère
-               `imageDataUrl` et on l'affiche.
             ===================================================== */
 
             const result = await requestAIResponse(
@@ -2319,7 +2321,6 @@ async function startVoiceRecording() {
             }
         };
 
-        // 250 = on récupère des morceaux toutes les 250ms, sinon ça se perd
         mediaRecorder.start(250);
         DOM.microphoneButton?.classList.add("active", "recording");
         showToast("🎤 Enregistrement... Parle maintenant, re-clique pour envoyer.");
@@ -2340,15 +2341,12 @@ async function stopAndSendVoice() {
     const recorderToStop = mediaRecorder;
     const streamToStop = mediaRecorder.stream;
 
-    // Si tu as parlé moins de 1 seconde, c'est normal que OMNI entende rien
     if (duration < 1000) {
         showToast("Parle plus longtemps, au moins 1 seconde.");
-        // On continue quand même, mais on prévient
     }
 
     recorderToStop.onstop = async () => {
         try {
-            // On attend 200ms pour que le dernier morceau arrive
             await new Promise(r => setTimeout(r, 200));
 
             const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
@@ -2386,7 +2384,6 @@ async function stopAndSendVoice() {
     };
 
     try {
-        // FIX : on force à envoyer le dernier morceau avant de stopper
         if (recorderToStop.state !== "inactive") {
             recorderToStop.requestData();
             recorderToStop.stop();
@@ -2845,6 +2842,26 @@ async function loadAuthenticatedProfile(user) {
         plan: "FREE"
     };
 
+    /* =====================================================
+       FIX 1.9.3 - RÉCUPÉRATION DU VRAI PLAN (VIA API)
+       ===================================================== */
+    try {
+        const { data: sessionData } = await client.auth.getSession();
+        if (sessionData?.session?.access_token) {
+            const res = await fetch("/api/subscription", {
+                headers: { "Authorization": `Bearer ${sessionData.session.access_token}` }
+            });
+            if (res.ok) {
+                const planData = await res.json();
+                if (planData.success) {
+                    AITHER.profile.plan = planData.plan;
+                }
+            }
+        }
+    } catch (e) {
+        console.error("[AITHER PLAN FETCH]", e);
+    }
+
     return AITHER.profile;
 }
 
@@ -2917,6 +2934,9 @@ async function startAppForSession(session) {
 
 async function initializeAITHER() {
     console.log("AITHER: waiting for authentication...");
+
+    // FIX 1.9.3: Vérifie si on revient de PayPal
+    checkPaymentStatus();
 
     const client = getSupabaseClient();
 
