@@ -262,21 +262,26 @@ function safeClassToggle(element, className, enabled) {
 function checkPaymentStatus() {
     const urlParams = new URLSearchParams(window.location.search);
     const paymentStatus = urlParams.get('payment');
-
+    
     if (paymentStatus === 'success') {
-        showToast("✅ Paiement réussi ! Votre compte a été mis à jour.");
-        // Nettoie l'URL pour ne pas garder le paramètre
+        showToast("✅ Paiement réussi ! Synchronisation de votre compte...");
         window.history.replaceState({}, document.title, "/");
         
-        // Force la mise à jour du plan après 1.5 seconde (le temps que le webhook termine)
+        // On attend 5 secondes que le Webhook fasse son travail
         setTimeout(() => {
-            if (window.AITHER?.Subscription?.refreshCurrentPlan) {
+            if (window.AITHER?.Subscription?.refresh) {
+                window.AITHER.Subscription.refresh().then(() => {
+                    initializeProfile();
+                    showToast("Plan mis à jour !");
+                });
+            } else if (window.AITHER?.Subscription?.refreshCurrentPlan) {
                 window.AITHER.Subscription.refreshCurrentPlan().then(() => {
-                    initializeProfile(); // Met à jour l'affichage (Forfait ULTRA)
+                    initializeProfile();
+                    showToast("Plan mis à jour !");
                 });
             }
-        }, 1500);
-
+        }, 5000); // <-- 5 secondes
+        
     } else if (paymentStatus === 'cancel') {
         showToast("❌ Paiement annulé. Aucun montant n'a été débité.");
         window.history.replaceState({}, document.title, "/");
