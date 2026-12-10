@@ -5,7 +5,7 @@
 
 "use strict";
 
-export const config = { maxDuration: 300 };
+export const config = { maxDuration: 60 };
 
 /* Emails toujours ULTRA (protection si la base est réinitialisée) */
 const AITHER_ULTRA_EMAILS = new Set([
