@@ -110,7 +110,7 @@
 
     async function startRecording() {
         if (!isOmniSelected()) {
-            showToast("Les messages vocaux nécessitent NEXORA OMNI V1.");
+            showToast("Les messages vocaux nécessitent NEXORA ONE+ ou NEXORA OMNI V1.");
             return;
         }
 
