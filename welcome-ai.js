@@ -196,7 +196,7 @@
     window.requestWelcomeContent = async function (modelId, forceRefresh = false) {
         if (!AITHER.user?.id) return null;
 
-        if (modelId !== "nexora-one" && modelId !== "nexora-omni") return null;
+        if (!AITHER.ModelInfo || !AITHER.ModelInfo[modelId]) return null;
 
         const userId = AITHER.user.id;
         const cacheKey = userId + ":" + modelId;
