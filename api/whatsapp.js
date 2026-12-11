@@ -11,7 +11,7 @@
 // FIX ONE+ / LITE : OMNI sait expliquer ONE+ et LITE
 // FIX EDITION PHOTO : Ajout de Cloudflare FLUX.2 Klein + Replicate FLUX Kontext pour modifier une photo existante sans la recréer.
 // FIX BUG VOCAL : Ne détecte plus le mot "écoute" si le message est long (ex: description de personnages).
-// FIX PROMPT ENHANCER : Utilise Gemini pour résumer les longs textes avant de générer l'image.
+// FIX PROMPT ENHANCER : Utilise Gemini pour résumer les longs textes avant de générer l'image, et force la description de l'ethnie.
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -863,7 +863,12 @@ async function callOMNI(messagesToSend, extra = {}) {
     // On utilise Gemini pour transformer le long texte en un prompt d'image court et efficace
     let enhancedPrompt = lastText;
     try {
-      const promptEnhancer = [{ role: "user", parts: [{ text: `Transforme cette demande en un prompt d'image TRÈS COURT et descriptif (max 50 mots) pour un générateur d'images. Sois précis sur l'apparence physique et le style (ex: style réaliste, 3D, comic). Ne garde qu'un seul personnage principal s'il y en a plusieurs. Demande : "${lastText}"` }] }];
+      const promptEnhancer = [{ role: "user", parts: [{ text: `Transforme cette demande en un prompt d'image TRÈS COURT et descriptif (max 50 mots) pour un générateur d'images. 
+      RÈGLES STRICTES :
+      1. Si l'utilisateur mentionne une ethnie, une couleur de peau (ex: homme noir, asiatique, arabe), tu DOIS l'écrire clairement en anglais dans le prompt final (ex: "black man", "dark-skinned", "african american") car les générateurs d'images sont biaisés.
+      2. Précise toujours le style visuel (réaliste, 3D, cinématique, etc.).
+      3. Si l'utilisateur demande un groupe, concentre-toi sur le personnage principal et mets les autres en arrière-plan.
+      Demande de l'utilisateur : "${lastText}"` }] }];
       const enhancedRes = await callGeminiWithFallback(promptEnhancer, false, false, langInstruction);
       if (enhancedRes && enhancedRes.reply) {
         enhancedPrompt = enhancedRes.reply.replace(/"/g, "");
