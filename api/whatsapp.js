@@ -11,6 +11,7 @@
 // FIX ONE+ / LITE : OMNI sait expliquer ONE+ et LITE
 // FIX EDITION PHOTO : Ajout de Cloudflare FLUX.2 Klein + Replicate FLUX Kontext pour modifier une photo existante sans la recréer.
 // FIX BUG VOCAL : Ne détecte plus le mot "écoute" si le message est long (ex: description de personnages).
+// FIX PROMPT ENHANCER : Utilise Gemini pour résumer les longs textes avant de générer l'image.
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -856,10 +857,25 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
   }
 
+  // ===== NOUVEAU : PROMPT ENHANCER POUR LES IMAGES =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
-    const gen = await generateImageWithAllRelays(lastText, intent.type, langInstruction);
-    if(gen.image) return { reply: R.imageGen(intent.type), imageUrl: gen.image, imageCaption: branding, model: `NEXORA OMNI V1 + ${gen.source}` };
+    // On utilise Gemini pour transformer le long texte en un prompt d'image court et efficace
+    let enhancedPrompt = lastText;
+    try {
+      const promptEnhancer = [{ role: "user", parts: [{ text: `Transforme cette demande en un prompt d'image TRÈS COURT et descriptif (max 50 mots) pour un générateur d'images. Sois précis sur l'apparence physique et le style (ex: style réaliste, 3D, comic). Ne garde qu'un seul personnage principal s'il y en a plusieurs. Demande : "${lastText}"` }] }];
+      const enhancedRes = await callGeminiWithFallback(promptEnhancer, false, false, langInstruction);
+      if (enhancedRes && enhancedRes.reply) {
+        enhancedPrompt = enhancedRes.reply.replace(/"/g, "");
+        console.log("[PROMPT ENHANCED]:", enhancedPrompt);
+      }
+    } catch (e) {
+      console.log("[PROMPT ENHANCER FAIL]", e.message);
+    }
+
+    // On envoie le prompt amélioré au générateur d'images
+    const gen = await generateImageWithAllRelays(enhancedPrompt, intent.type, langInstruction);
+    if(gen.image) return { reply: R.imageGen(intent.type), imageUrl: gen.image, imageCaption: branding, model: `NEXORA OMNI V1 + ${gen.source} (Amélioré)` };
     return { reply: R.imageGen(intent.type), imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
   }
 
