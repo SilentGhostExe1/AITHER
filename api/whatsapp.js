@@ -9,6 +9,7 @@
 // FIX CREER APP : demande quel genre d'app, puis donne code en morceaux
 // FIX LANGUE : fr / en / es / ht auto, jamais créole en dur
 // FIX ONE+ / LITE : OMNI sait expliquer ONE+ et LITE
+// FIX EDITION PHOTO : Ajout de Cloudflare FLUX.2 Klein + Replicate FLUX Kontext pour modifier une photo existante sans la recréer.
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -334,6 +335,86 @@ async function callCloudflareImage(prompt, type = "IMAGE"){
   }
   return null;
 }
+
+// ===== NOUVEAU : CLOUDFLARE IMAGE EDIT (FLUX.2 KLEIN - GRATUIT) =====
+async function callCloudflareImageEdit(base64Image, mime, prompt) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !token) return null;
+  
+  // Utilisation de FLUX.2 Klein 4B pour l'édition d'image
+  const model = "@cf/black-forest-labs/flux-2-klein-4b";
+  
+  try {
+    const imageArray = Array.from(Buffer.from(base64Image, 'base64'));
+    const res = await withTimeout(fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
+      {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: prompt, image: imageArray })
+      }
+    ), 30000);
+
+    if (!res.ok) {
+      console.log("[CLOUDFLARE EDIT HTTP FAIL]", res.status);
+      return null;
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1000) return null;
+    return `data:image/jpeg;base64,${buf.toString("base64")}`;
+  } catch (e) {
+    console.log("[CLOUDFLARE EDIT FAIL]", e.message);
+    return null;
+  }
+}
+
+// ===== NOUVEAU : REPLICATE IMAGE EDIT (FLUX KONTEXT) =====
+async function callReplicateImageEdit(base64Image, mime, prompt) {
+  const token = process.env.REPLICATE_API_TOKEN;
+  if (!token) return null;
+  
+  // FLUX Kontext Pro est l'un des meilleurs modèles pour l'édition par instruction
+  const modelSlug = "black-forest-labs/flux-kontext-pro";
+  const dataUri = `data:${mime};base64,${base64Image}`;
+
+  try {
+    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/${modelSlug}/predictions`, {
+      method: "POST", 
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ 
+        input: { 
+          prompt: prompt, 
+          input_image: dataUri, 
+          aspect_ratio: "match_input_image",
+          output_format: "jpg"
+        } 
+      })
+    }), 10000);
+    
+    const pred = await start.json().catch(()=>null);
+    if(!start.ok || !pred?.urls?.get) {
+      console.log("[REPLICATE EDIT START FAIL]", pred?.error || start.status);
+      return null;
+    }
+    
+    const data = await replicatePoll(pred.urls.get, token);
+    if(!data) return null;
+    
+    const imgUrl = Array.isArray(data.output) ? data.output[0] : data.output;
+    if(!imgUrl) return null;
+    
+    const imgRes = await withTimeout(fetch(imgUrl), 15000);
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if(buf.length < 1000) return null;
+    
+    return `data:image/jpeg;base64,${buf.toString("base64")}`;
+  } catch (e) { 
+    console.log("[REPLICATE EDIT FAIL]", e.message);
+    return null; 
+  }
+}
+
 async function replicatePoll(getUrl, token){
   for(let i=0;i<15;i++){
     await new Promise(r=>setTimeout(r,2000));
@@ -630,23 +711,48 @@ async function callOMNI(messagesToSend, extra = {}) {
 
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
-    const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") || t.includes("recree") || t.includes("recrée") || t.includes("transforme") || t.includes("change") || t.includes("modifie") || t.includes("amélior") || t.includes("amelior") || t.includes("même") || t.includes("meme") || t.includes("pareil") || t.includes("fè l") || t.includes("ankò") || t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") || t.includes("plus nette") || t.includes("nette") || t.includes("styl") || t.includes("propre") || t.includes("clean") || t.includes("génère") || t.includes("genere") || t.includes("cree") || t.includes("crée") || t.includes("remake") || t.includes("redo") || t.includes("edit") || t.includes("retouche") || t.includes("enhance") || t.includes("improve") || t.includes("cleaner") || t.includes("better") || t.includes("sharper");
+    const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") || t.includes("recree") || t.includes("recrée") || t.includes("transforme") || t.includes("change") || t.includes("modifie") || t.includes("amélior") || t.includes("amelior") || t.includes("même") || t.includes("meme") || t.includes("pareil") || t.includes("fè l") || t.includes("ankò") || t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") || t.includes("plus nette") || t.includes("nette") || t.includes("styl") || t.includes("propre") || t.includes("clean") || t.includes("génère") || t.includes("genere") || t.includes("cree") || t.includes("crée") || t.includes("remake") || t.includes("redo") || t.includes("edit") || t.includes("retouche") || t.includes("enhance") || t.includes("improve") || t.includes("cleaner") || t.includes("better") || t.includes("sharper") || t.includes("ajoute") || t.includes("ajouter") || t.includes("mets") || t.includes("mettre") || t.includes("enlève") || t.includes("enlever") || t.includes("supprime") || t.includes("supprimer") || t.includes("remplace") || t.includes("remplacer") || t.includes("hot") || t.includes("sexy") || t.includes("beau") || t.includes("belle") || t.includes("magnifique") || t.includes("cool") || t.includes("dope") || t.includes("fire") || t.includes("glow") || t.includes("rends") || t.includes("rend") || t.includes("add") || t.includes("remove") || t.includes("put") || t.includes("place") || t.includes("make it") || t.includes("turn it into");
+    
     if (isEdit) {
+      // On prépare le base64 pour les fallbacks
+      let b64 = extra.mediaBase64;
+      let mime = extra.mediaMime || "image/jpeg";
+      if (!b64 && extra.mediaUrl) {
+        const m = await fetchMediaForGemini(extra.mediaUrl);
+        if (m) { b64 = m.inlineData.data; mime = m.inlineData.mimeType; }
+      }
+
+      // 1. Essai avec Gemini Nano Banana (souvent très bon pour suivre les instructions)
       try {
         let mediaPart = null;
         if (extra.mediaBase64) mediaPart = { inlineData: { mimeType: extra.mediaMime || "image/jpeg", data: extra.mediaBase64 } };
         else if (extra.mediaUrl) mediaPart = await fetchMediaForGemini(extra.mediaUrl);
         if (!mediaPart) throw new Error("Media vide pour édition");
+        
         const editContents = [{ role: "user", parts: [{ text: `Édite / refais cette image selon cette demande : "${lastText}". Garde la même personne / même sujet, même composition, juste applique la modification demandée. Génère la nouvelle image. ${langInstruction}` }, mediaPart] }];
         const editResult = await callGeminiWithFallback(editContents, true, false, langInstruction);
         if (editResult.imageData) return { reply: R.remade, imageUrl: editResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (édition)" };
       } catch(e) {
-        const replicateEdit = await callReplicateImage(lastText, "IMAGE");
-        if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate (édition relais)" };
-        const cfEdit = await callCloudflareImage(lastText, "IMAGE");
-        if(cfEdit) return { reply: R.remade, imageUrl: cfEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Cloudflare (édition relais)" };
-        return { reply: lang.code==="en" ? `I tried to remake it, but it failed 😅\n\nSend it again in 1 min, I'll try again.` : lang.code==="ht" ? `M te eseye refè l, men li pa mache 😅\n\nVoye l ankò nan 1 min.` : `J'ai essayé de la refaire, mais ça n'a pas marché 😅\n\nRenvoie-la dans 1 min, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
+        console.log("[OMNI] Gemini Edit fail, fallback Cloudflare...");
       }
+
+      // 2. Essai avec Cloudflare FLUX.2 Klein (Gratuit)
+      if (b64) {
+        const cfEdit = await callCloudflareImageEdit(b64, mime, lastText);
+        if(cfEdit) return { reply: R.remade, imageUrl: cfEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Cloudflare (édition)" };
+        
+        // 3. Essai avec Replicate FLUX Kontext (Payant mais très précis)
+        console.log("[OMNI] Cloudflare Edit fail, fallback Replicate Kontext...");
+        const replicateEdit = await callReplicateImageEdit(b64, mime, lastText);
+        if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate Kontext (édition)" };
+      }
+
+      // 4. En dernier recours (si l'édition a échoué), on tente une re-création (Text-to-Image)
+      console.log("[OMNI] Toutes les éditions ont échoué, tentative de re-création...");
+      const cfFallback = await callCloudflareImage(lastText, "IMAGE");
+      if(cfFallback) return { reply: R.remade, imageUrl: cfFallback, imageCaption: branding, model: "NEXORA OMNI V1 + Cloudflare (re-création)" };
+      
+      return { reply: lang.code==="en" ? `I tried to remake it, but it failed 😅\n\nSend it again in 1 min, I'll try again.` : lang.code==="ht" ? `M te eseye refè l, men li pa mache 😅\n\nVoye l ankò nan 1 min.` : `J'ai essayé de la refaire, mais ça n'a pas marché 😅\n\nRenvoie-la dans 1 min, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
     }
   }
 
