@@ -1,196 +1,489 @@
-// =====================================================
-// api/video.js - NEXORA OMNI V1 Lite
-// ADAPTÉ à ton webhook PayPal qui fonctionne déjà
-// Ton webhook écrit : PRO / ULTRA en MAJUSCULE dans user_plans
-// =====================================================
+/* =====================================================
+   api/video.js — NEXORA OMNI V1.LITE
+   Génération de vidéos
 
-import { createClient } from "@supabase/supabase-js";
+   - Connexion obligatoire (jeton Supabase), plan lu côté serveur
+   - Plans PRO / ULTRA uniquement
+   - Quotas quotidiens (table "videos")
+   - Génération en deux temps : "start" lance, "status" suit l'avancement
+     (une vidéo prend souvent plus de 60 secondes)
+   - Pas de dépendance npm : appels REST comme api/chat.js
+===================================================== */
 
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+"use strict";
 
-// =====================================================
-// 1. LES 3 PLANS - EN MAJUSCULE comme ton PayPal
-// =====================================================
+export const config = { maxDuration: 60 };
+
+const MODEL_NAME = "NEXORA OMNI V1.LITE";
+
+/* Emails toujours ULTRA (comme dans api/chat.js) */
+const ULTRA_EMAILS = new Set([
+    "hello.aithergroup@gmail.com",
+    "odsonbidonne@gmail.com",
+    "freeflix.api.support@gmail.com"
+]);
+
+/* =====================================================
+   1. LES PLANS (même nomenclature que ton webhook PayPal)
+===================================================== */
 const PLANS = {
-  FREE:  { label: "FREE",  videos_per_day: 1,   duration: 5,  quality: "720p" },
-  PRO:   { label: "PRO 3$", videos_per_day: 10,  duration: 8,  quality: "1080p" },
-  ULTRA: { label: "ULTRA 5$", videos_per_day: 100, duration: 15, quality: "1080p" },
+    FREE:  { label: "FREE",     videos_per_day: 0,   duration: 5,  quality: "720p" },
+    PRO:   { label: "PRO 3$",   videos_per_day: 10,  duration: 8,  quality: "1080p" },
+    ULTRA: { label: "ULTRA 5$", videos_per_day: 100, duration: 15, quality: "1080p" }
 };
 
-// =====================================================
-// 2. MODÈLES
-// =====================================================
+/* =====================================================
+   2. MODÈLES DE VIDÉO
+   Vérifie ces noms dans ton compte Replicate (page du modèle).
+===================================================== */
+const REPLICATE_MINIMAX = "minimax/video-01";
+const REPLICATE_WAN = "wan-video/wan-2.5-t2v";
+
+const REPLICATE_API = "https://api.replicate.com/v1";
+
 const VIDEO_MODELS = {
-  "pollinations-seedance": {
-    cost: "GRATUIT",
-    run: async (prompt, duration) => {
-      const url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}?model=seedance&duration=${duration}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("Pollinations a échoué");
-      return { video_url: url, status: "succeeded" };
+    "pollinations-seedance": {
+        cost: "GRATUIT",
+        mode: "sync",
+        async start(prompt, duration) {
+            const seed = Math.floor(Math.random() * 1000000);
+
+            const url =
+                `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}` +
+                `?model=seedance&duration=${duration}&seed=${seed}`;
+
+            const response = await fetch(url, {
+                signal: AbortSignal.timeout(40000)
+            });
+
+            const type = String(response.headers.get("content-type") || "").toLowerCase();
+
+            /* On lit seulement les en-têtes : inutile de télécharger la vidéo ici */
+            try { await response.body?.cancel(); } catch {}
+
+            if (!response.ok || type.startsWith("image/") || type.startsWith("text/")) {
+                throw new Error("Pollinations a échoué");
+            }
+
+            return { status: "succeeded", videoUrl: url };
+        }
     },
-  },
-  "replicate-minimax": {
-    cost: "GRATUIT LIMITÉ",
-    run: async (prompt, duration) => {
-      const res = await fetch("https://api.replicate.com/v1/predictions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${process.env.REPLICATE_API_TOKEN}`,
-          "Content-Type": "application/json",
-          Prefer: "wait",
-        },
-        body: JSON.stringify({
-          version: "minimax/video-01",
-          input: { prompt, duration: 6 },
-        }),
-      }).then((r) => r.json());
-      if (!res.output) throw new Error("Minimax a échoué");
-      return { video_url: res.output[0], status: res.status };
+
+    "replicate-minimax": {
+        cost: "PAYANT",
+        mode: "async",
+        start: (prompt) => startReplicate(REPLICATE_MINIMAX, {
+            prompt,
+            prompt_optimizer: true
+        })
     },
-  },
-  "replicate-wan": {
-    cost: "PAYANT",
-    run: async (prompt, duration) => {
-      const res = await fetch("https://api.replicate.com/v1/predictions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${process.env.REPLICATE_API_TOKEN}`,
-          "Content-Type": "application/json",
-          Prefer: "wait",
-        },
-        body: JSON.stringify({
-          version: "wan-2.5-t2v",
-          input: { prompt, duration, aspect_ratio: "9:16" },
-        }),
-      }).then((r) => r.json());
-      if (!res.output) throw new Error("Wan a échoué");
-      return { video_url: res.output[0], status: res.status };
-    },
-  },
+
+    "replicate-wan": {
+        cost: "PAYANT",
+        mode: "async",
+        start: (prompt, duration) => startReplicate(REPLICATE_WAN, {
+            prompt,
+            duration,
+            aspect_ratio: "9:16"
+        })
+    }
 };
 
-// =====================================================
-// 3. L'IA CHOISIT SEULE LE MODÈLE
-// =====================================================
-function aiChooseModel(prompt) {
-  const p = prompt.toLowerCase();
-  if (
-    p.includes("danse") || p.includes("dance") ||
-    p.includes("combat") || p.includes("fight") ||
-    p.includes("chante") || p.includes("sing") ||
-    p.length > 100
-  ) {
-    return ["replicate-wan", "replicate-minimax", "pollinations-seedance"];
-  }
-  if (p.length < 30) {
-    return ["pollinations-seedance", "replicate-minimax", "replicate-wan"];
-  }
-  return ["pollinations-seedance", "replicate-minimax", "replicate-wan"];
+async function startReplicate(slug, input) {
+    const token = process.env.REPLICATE_API_TOKEN;
+
+    if (!token) throw new Error("REPLICATE_API_TOKEN manquant");
+
+    const response = await fetch(`${REPLICATE_API}/models/${slug}/predictions`, {
+        method: "POST",
+        headers: {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ input }),
+        signal: AbortSignal.timeout(20000)
+    });
+
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok || !data?.id) {
+        throw new Error(
+            `Replicate ${slug} : ${response.status} ${String(data?.detail || data?.title || "").slice(0, 120)}`
+        );
+    }
+
+    return { status: "processing", jobId: data.id };
 }
 
-// =====================================================
-// 4. HANDLER
-// =====================================================
-export default async function handler(req, res) {
-  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  const { user_id, prompt } = req.body;
-  if (!user_id || !prompt) return res.status(400).json({ error: "user_id et prompt requis" });
+async function checkReplicate(jobId) {
+    const token = process.env.REPLICATE_API_TOKEN;
 
-  try {
-    // 1. Récupère le plan depuis TA table user_plans, en MAJUSCULE
-    // C'est exactement là où ton webhook PayPal écrit
-    const { data: userPlan } = await supabase
-      .from("user_plans")
-      .select("plan")
-      .eq("user_id", user_id)
-      .single();
+    if (!token) throw new Error("REPLICATE_API_TOKEN manquant");
 
-    // Si pas de plan, c'est FREE
-    // On normalise en MAJUSCULE pour être sûr
-    const planName = (userPlan?.plan || "FREE").toUpperCase();
-    const plan = PLANS[planName] || PLANS.FREE;
+    const response = await fetch(
+        `${REPLICATE_API}/predictions/${encodeURIComponent(jobId)}`,
+        {
+            headers: { "Authorization": `Bearer ${token}` },
+            signal: AbortSignal.timeout(15000)
+        }
+    );
 
-    // 2. Compte les vidéos d'aujourd'hui
-    const today = new Date().toISOString().split("T")[0];
-    const { count } = await supabase
-      .from("videos")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", user_id)
-      .gte("created_at", today);
+    const data = await response.json().catch(() => null);
 
-    const usedToday = count || 0;
+    if (!response.ok || !data) {
+        throw new Error(`Replicate statut : ${response.status}`);
+    }
+
+    if (data.status === "succeeded") {
+        const output = Array.isArray(data.output) ? data.output[0] : data.output;
+
+        if (typeof output !== "string" || !output) {
+            return { status: "failed" };
+        }
+
+        return { status: "succeeded", videoUrl: output };
+    }
+
+    if (data.status === "failed" || data.status === "canceled") {
+        return { status: "failed" };
+    }
+
+    return { status: "processing" };
+}
+
+/* =====================================================
+   3. L'IA CHOISIT LE MODÈLE
+===================================================== */
+function aiChooseModel(prompt) {
+    const p = prompt.toLowerCase();
+
+    if (
+        p.includes("danse") || p.includes("dance") ||
+        p.includes("combat") || p.includes("fight") ||
+        p.includes("chante") || p.includes("sing") ||
+        p.length > 100
+    ) {
+        return ["replicate-wan", "replicate-minimax", "pollinations-seedance"];
+    }
+
+    return ["pollinations-seedance", "replicate-minimax", "replicate-wan"];
+}
+
+/* =====================================================
+   4. SUPABASE (REST)
+===================================================== */
+function supabaseConfig() {
+    const url = process.env.SUPABASE_URL;
+    const anonKey = process.env.SUPABASE_ANON_KEY;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (!url || !anonKey || !serviceKey) {
+        throw new Error("Configuration Supabase manquante");
+    }
+
+    return { url: url.replace(/\/+$/, ""), anonKey, serviceKey };
+}
+
+async function supabaseRest(path, options = {}) {
+    const config = supabaseConfig();
+
+    const response = await fetch(`${config.url}/rest/v1/${path}`, {
+        ...options,
+        headers: {
+            "apikey": config.serviceKey,
+            "Authorization": `Bearer ${config.serviceKey}`,
+            "Content-Type": "application/json",
+            ...options.headers
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000)
+    });
+
+    const text = await response.text();
+
+    let data = null;
+
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+
+    if (!response.ok) {
+        throw new Error(`Supabase ${response.status} ${String(data?.message || "").slice(0, 120)}`);
+    }
+
+    return { data, headers: response.headers };
+}
+
+async function authenticateUser(req) {
+    const authorization = req.headers.authorization || "";
+
+    if (!authorization.startsWith("Bearer ")) return null;
+
+    const token = authorization.slice(7).trim();
+
+    if (!token) return null;
+
+    const config = supabaseConfig();
+
+    const response = await fetch(`${config.url}/auth/v1/user`, {
+        headers: {
+            "apikey": config.anonKey,
+            "Authorization": `Bearer ${token}`
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000)
+    });
+
+    if (!response.ok) return null;
+
+    const user = await response.json().catch(() => null);
+
+    return user?.id ? user : null;
+}
+
+async function getPlanName(user) {
+    if (user.email && ULTRA_EMAILS.has(String(user.email).toLowerCase())) {
+        return "ULTRA";
+    }
+
+    try {
+        const { data } = await supabaseRest(
+            `user_plans?user_id=eq.${encodeURIComponent(user.id)}&select=plan`,
+            { method: "GET" }
+        );
+
+        const plan = String(data?.[0]?.plan || "FREE").toUpperCase();
+
+        return PLANS[plan] ? plan : "FREE";
+    } catch (error) {
+        console.error("[VIDEO] plan illisible :", error.message);
+        return "FREE";
+    }
+}
+
+async function countVideosToday(userId) {
+    const day = new Date().toISOString().split("T")[0];
+
+    const { headers } = await supabaseRest(
+        `videos?user_id=eq.${encodeURIComponent(userId)}` +
+        `&created_at=gte.${day}T00:00:00Z&select=id`,
+        {
+            method: "GET",
+            headers: { "Prefer": "count=exact", "Range": "0-0" }
+        }
+    );
+
+    const total = Number(String(headers.get("content-range") || "").split("/")[1]);
+
+    return Number.isFinite(total) ? total : 0;
+}
+
+/* =====================================================
+   5. ACTIONS
+===================================================== */
+const SAFE_ID = /^[0-9a-zA-Z_-]{1,80}$/;
+
+async function handleStart(user, body, res) {
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+
+    if (prompt.length < 3 || prompt.length > 800) {
+        return res.status(400).json({
+            success: false,
+            error: "Décris la vidéo en 3 à 800 caractères."
+        });
+    }
+
+    const planName = await getPlanName(user);
+    const plan = PLANS[planName];
+
+    if (plan.videos_per_day === 0) {
+        return res.status(403).json({
+            success: false,
+            code: "FEATURE_REQUIRES_PLAN",
+            error: "La génération de vidéos nécessite un abonnement PRO ou ULTRA.",
+            requiredPlan: "PRO",
+            plan: planName
+        });
+    }
+
+    const usedToday = await countVideosToday(user.id);
 
     if (usedToday >= plan.videos_per_day) {
-      return res.status(402).json({
-        error: "LIMITE_ATTEINTE",
-        model: "NEXORA OMNI V1 Lite",
-        plan: planName,
-        message: `Tu es en ${plan.label}, tu as déjà fait ${usedToday} vidéo(s). Passe en ${planName === "FREE" ? "PRO 3$" : "ULTRA 5$"} pour plus.`,
-      });
+        return res.status(402).json({
+            success: false,
+            code: "LIMITE_ATTEINTE",
+            model: MODEL_NAME,
+            plan: planName,
+            error:
+                `Tu es en ${plan.label}, tu as déjà fait ${usedToday} vidéo(s) aujourd'hui. ` +
+                (planName === "PRO"
+                    ? "Passe en ULTRA 5$ pour plus."
+                    : "Reviens demain.")
+        });
     }
 
-    // 3. Nettoie le prompt
-    let cleanPrompt = prompt.replace(/\bfoot\b/gi, "soccer").replace(/\bfootball\b/gi, "soccer");
-    const finalPrompt = `${cleanPrompt}, cinematic, purple and blue neon glow, AITHER style, vertical video`;
+    const cleanPrompt = prompt
+        .replace(/\bfoot\b/gi, "soccer")
+        .replace(/\bfootball\b/gi, "soccer");
 
-    // 4. L'IA CHOISIT SEULE
-    const modelsToTry = aiChooseModel(prompt);
-    console.log(`[OMNI LITE] L'IA a choisi : ${modelsToTry.join(" -> ")} pour : "${prompt}"`);
+    const finalPrompt =
+        `${cleanPrompt}, cinematic, purple and blue neon glow, AITHER style, vertical video`;
 
-    let result = null;
-    let modelUsed = null;
+    const order = aiChooseModel(prompt);
+
+    console.log(`[VIDEO] ordre choisi : ${order.join(" -> ")}`);
+
+    /* On réserve le crédit avant de lancer, pour éviter les doubles requêtes */
+    const { data: inserted } = await supabaseRest("videos", {
+        method: "POST",
+        headers: { "Prefer": "return=representation" },
+        body: JSON.stringify({
+            user_id: user.id,
+            prompt,
+            prompt_final: finalPrompt,
+            status: "processing",
+            model_used: MODEL_NAME,
+            ai_chose_model: true,
+            plan_used: planName,
+            duration: plan.duration,
+            quality: plan.quality
+        })
+    });
+
+    const rowId = inserted?.[0]?.id;
+
+    let started = null;
+    let providerUsed = null;
     let lastError = null;
 
-    for (const modelName of modelsToTry) {
-      try {
-        const model = VIDEO_MODELS[modelName];
-        result = await model.run(finalPrompt, plan.duration);
-        modelUsed = modelName;
-        break;
-      } catch (e) {
-        lastError = e;
-      }
+    for (const name of order) {
+        try {
+            started = await VIDEO_MODELS[name].start(finalPrompt, plan.duration);
+            providerUsed = name;
+            break;
+        } catch (error) {
+            lastError = error;
+            console.error(`[VIDEO] ${name} a échoué :`, error.message);
+        }
     }
 
-    if (!result) {
-      return res.status(500).json({ error: "Tous les modèles ont échoué", detail: lastError?.message });
+    if (!started) {
+        /* Rend le crédit réservé */
+        if (rowId !== undefined) {
+            await supabaseRest(
+                `videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+                { method: "DELETE" }
+            ).catch(() => {});
+        }
+
+        return res.status(502).json({
+            success: false,
+            code: "VIDEO_GENERATION_FAILED",
+            error: "La création de la vidéo a échoué. Réessaie dans quelques instants."
+        });
     }
 
-    // 5. Sauvegarde
-    await supabase.from("videos").insert({
-      user_id,
-      prompt,
-      prompt_final: finalPrompt,
-      video_url: result.video_url,
-      status: result.status,
-      model_used: "NEXORA OMNI V1 Lite",
-      provider_used: modelUsed,
-      ai_chose_model: true,
-      plan_used: planName,
-      duration: plan.duration,
-      quality: plan.quality,
-    });
+    if (rowId !== undefined) {
+        await supabaseRest(
+            `videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`,
+            {
+                method: "PATCH",
+                headers: { "Prefer": "return=minimal" },
+                body: JSON.stringify({
+                    provider_used: providerUsed,
+                    status: started.status,
+                    video_url: started.videoUrl || null
+                })
+            }
+        ).catch(error => console.error("[VIDEO] mise à jour :", error.message));
+    }
 
-    // 6. Renvoie avec tes phrases exactes
     return res.status(200).json({
-      success: true,
-      model: "NEXORA OMNI V1 Lite",
-      caption_above: "Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",
-      video_url: result.video_url,
-      caption_below: "Création IA • NEXORA OMNI V1 Lite | AITHER Intelligence",
-      provider_used: modelUsed,
-      ai_chose: `L'IA a choisi ${modelUsed} toute seule pour ton prompt`,
-      plan: planName,
-      credits_used_today: usedToday + 1,
-      credits_left_today: plan.videos_per_day - (usedToday + 1),
+        success: true,
+        model: MODEL_NAME,
+        status: started.status,
+        videoUrl: started.videoUrl || null,
+        jobId: started.jobId || null,
+        rowId: rowId ?? null,
+        provider: providerUsed,
+        plan: planName,
+        creditsLeftToday: plan.videos_per_day - (usedToday + 1),
+        captionAbove: "Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",
+        captionBelow: `Création IA • ${MODEL_NAME} | AITHER Intelligence`
     });
+}
 
-  } catch (error) {
-    console.error("[OMNI LITE ERROR]", error);
-    return res.status(500).json({ error: error.message });
-  }
+async function handleStatus(user, body, res) {
+    const { jobId, rowId, provider } = body;
+
+    if (
+        typeof jobId !== "string" || !SAFE_ID.test(jobId) ||
+        typeof provider !== "string" || !provider.startsWith("replicate-")
+    ) {
+        return res.status(400).json({ success: false, error: "Suivi invalide." });
+    }
+
+    const result = await checkReplicate(jobId);
+
+    const rowFilter =
+        rowId !== undefined && rowId !== null && SAFE_ID.test(String(rowId))
+            ? `videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`
+            : null;
+
+    if (rowFilter && result.status === "succeeded") {
+        await supabaseRest(rowFilter, {
+            method: "PATCH",
+            headers: { "Prefer": "return=minimal" },
+            body: JSON.stringify({ status: "succeeded", video_url: result.videoUrl })
+        }).catch(error => console.error("[VIDEO] mise à jour :", error.message));
+    }
+
+    /* Échec : le crédit est rendu */
+    if (rowFilter && result.status === "failed") {
+        await supabaseRest(rowFilter, { method: "DELETE" }).catch(() => {});
+    }
+
+    return res.status(200).json({
+        success: true,
+        status: result.status,
+        videoUrl: result.videoUrl || null,
+        captionAbove: "Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",
+        captionBelow: `Création IA • ${MODEL_NAME} | AITHER Intelligence`
+    });
+}
+
+/* =====================================================
+   6. HANDLER
+===================================================== */
+export default async function handler(req, res) {
+    res.setHeader("Cache-Control", "no-store");
+
+    if (req.method !== "POST") {
+        res.setHeader("Allow", "POST");
+        return res.status(405).json({ success: false, error: "POST uniquement." });
+    }
+
+    try {
+        const user = await authenticateUser(req);
+
+        if (!user) {
+            return res.status(401).json({
+                success: false,
+                error: "Session invalide. Veuillez vous reconnecter."
+            });
+        }
+
+        const body = req.body || {};
+
+        if (body.action === "start") return await handleStart(user, body, res);
+        if (body.action === "status") return await handleStatus(user, body, res);
+
+        return res.status(400).json({ success: false, error: "Action inconnue." });
+
+    } catch (error) {
+        console.error("[VIDEO ERROR]", error.message);
+
+        return res.status(500).json({
+            success: false,
+            error: "Une erreur interne est survenue. Réessaie plus tard."
+        });
+    }
 }
