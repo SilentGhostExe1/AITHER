@@ -425,7 +425,7 @@
 
         if (!value.trim()) return false;
 
-        const noun = /(vid[ée]o|clip|animation|\bfilm\b|\breel\b|\bshort\b)/i;
+        const noun = /(vid[ée]o|videyo|clip|animation|\bfilm\b|\breel\b|\bshort\b)/i;
 
         const verb =
             /(g[ée]n[èe]re|g[ée]n[ée]rer|cr[ée]e|cr[ée]er|\bfais\b|faire|fabrique|produis|r[ée]alise|\banime\b|animer|\bmake\b|create|generate|produce|animate|\bf[eè]\b|\bhaz\b|hazme|\bcrea\b|genera)/i;
