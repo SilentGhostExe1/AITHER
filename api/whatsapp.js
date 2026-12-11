@@ -10,6 +10,7 @@
 // FIX LANGUE : fr / en / es / ht auto, jamais créole en dur
 // FIX ONE+ / LITE : OMNI sait expliquer ONE+ et LITE
 // FIX EDITION PHOTO : Ajout de Cloudflare FLUX.2 Klein + Replicate FLUX Kontext pour modifier une photo existante sans la recréer.
+// FIX BUG VOCAL : Ne détecte plus le mot "écoute" si le message est long (ex: description de personnages).
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -700,10 +701,13 @@ async function callOMNI(messagesToSend, extra = {}) {
   const R = replies[lang.code] || replies.fr;
   const branding = getImageBranding();
 
+  // ===== FIX BUG VOCAL =====
   if(!hasMedia){
     const tLow = normalizeBoldUnicode(lastText).toLowerCase();
-    const parleDeVocal = tLow.includes("vocal") || tLow.includes("voice") || tLow.includes("audio") || tLow.includes("transcris") || tLow.includes("écoute");
-    const demandeTranscriptionSansMedia = parleDeVocal && (tLow.includes("transcris") || tLow.includes("écoute") || tLow.includes("ce vocal") || tLow.includes("mon vocal") || tLow.includes("le vocal"));
+    // On ne vérifie le vocal que si le message est court (moins de 150 caractères)
+    const parleDeVocal = (tLow.includes("vocal") || tLow.includes("voice") || tLow.includes("audio") || tLow.includes("transcris") || tLow.includes("écoute")) && lastText.length < 150;
+    // On rend la condition plus stricte
+    const demandeTranscriptionSansMedia = parleDeVocal && (tLow.includes("transcris") || tLow.includes("ce vocal") || tLow.includes("mon vocal") || tLow.includes("le vocal") || tLow.includes("écoute mon vocal") || tLow.includes("écoute ce vocal"));
     if(demandeTranscriptionSansMedia){
       return { reply: lang.code==="ht" ? `M pa wè vocal la la a 😅\n\nVoye l ankò, m ap koute l tout suite.` : lang.code==="en" ? `I don't see the voice message here 😅\n\nSend it again and I'll listen right away.` : lang.code==="es" ? `No veo el mensaje de voz aquí 😅\n\nEnvíamelo de nuevo y lo escucho enseguida.` : `Je ne vois pas ton vocal ici 😅\n\nRenvoie-le moi et je l'écoute tout de suite.`, imageUrl: null, model: "NEXORA OMNI V1 (vocal manquant)" };
     }
@@ -747,12 +751,13 @@ async function callOMNI(messagesToSend, extra = {}) {
         if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate Kontext (édition)" };
       }
 
-      // 4. En dernier recours (si l'édition a échoué), on tente une re-création (Text-to-Image)
-      console.log("[OMNI] Toutes les éditions ont échoué, tentative de re-création...");
-      const cfFallback = await callCloudflareImage(lastText, "IMAGE");
-      if(cfFallback) return { reply: R.remade, imageUrl: cfFallback, imageCaption: branding, model: "NEXORA OMNI V1 + Cloudflare (re-création)" };
-      
-      return { reply: lang.code==="en" ? `I tried to remake it, but it failed 😅\n\nSend it again in 1 min, I'll try again.` : lang.code==="ht" ? `M te eseye refè l, men li pa mache 😅\n\nVoye l ankò nan 1 min.` : `J'ai essayé de la refaire, mais ça n'a pas marché 😅\n\nRenvoie-la dans 1 min, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
+      // ❌ 4. ON SUPPRIME LE FALLBACK TEXT-TO-IMAGE (Qui générait une voiture seule).
+      console.log("[OMNI] Toutes les éditions ont échoué.");
+      return { 
+        reply: lang.code==="en" ? `I tried to edit your photo, but the editing servers are busy right now 😅\n\nSend it again in 1 minute, I'll try again.` : lang.code==="ht" ? `M te eseye modifye foto w la, men sèvè yo okipe kounye a 😅\n\nVoye l ankò nan 1 minit.` : `J'ai essayé de modifier ta photo, mais les serveurs d'édition sont saturés pour le moment 😅\n\nRenvoie-la dans 1 minute, je réessaie.`, 
+        imageUrl: null, 
+        model: "NEXORA OMNI V1 (édition échouée)" 
+      };
     }
   }
 
