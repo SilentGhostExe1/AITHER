@@ -1,9 +1,8 @@
-
 /* ==========================================
    AITHER — OFFICIAL MODEL SELECTOR
-   NEXORA ONE + NEXORA OMNI V1
+   NEXORA ONE + NEXORA ONE+ + NEXORA OMNI V1 + NEXORA OMNI V1.LITE
    Responsive Frontend Model Management
-   Version 1.2.0
+   Version 1.3.0
 ========================================== */
 
 (function () {
@@ -14,20 +13,63 @@
 
   const AITHER = window.AITHER || (window.AITHER = {});
 
+  /* Catalogue officiel et capacités de chaque modèle.
+     L'application lit AITHER.ModelInfo pour savoir ce que chaque modèle sait faire. */
   const OFFICIAL_MODELS = {
     "nexora-one": {
       id: "nexora-one",
-      name: "NEXORA ONE"
+      name: "NEXORA ONE",
+      tagline: "Conversation, rédaction et code",
+      avatar: "N",
+      minPlan: "FREE",
+      attachments: false,
+      webSearch: false,
+      images: false,
+      video: false
+    },
+    "nexora-one-plus": {
+      id: "nexora-one-plus",
+      name: "NEXORA ONE+",
+      tagline: "Lit photos, PDF et voix · édite du code",
+      avatar: "N",
+      minPlan: "PRO",
+      attachments: true,
+      webSearch: false,
+      images: false,
+      video: false
     },
     "nexora-omni": {
       id: "nexora-omni",
-      name: "NEXORA OMNI V1"
+      name: "NEXORA OMNI V1",
+      tagline: "Multimodal · recherche web · images",
+      avatar: "O",
+      minPlan: "PRO",
+      attachments: true,
+      webSearch: true,
+      images: true,
+      video: false
+    },
+    "nexora-omni-lite": {
+      id: "nexora-omni-lite",
+      name: "NEXORA OMNI V1.LITE",
+      tagline: "Rapide et léger · génère des vidéos",
+      avatar: "O",
+      minPlan: "PRO",
+      attachments: false,
+      webSearch: false,
+      images: false,
+      video: true
     }
   };
 
+  AITHER.ModelInfo = OFFICIAL_MODELS;
   AITHER.models = [];
-  AITHER.selectedModel =
-    localStorage.getItem(STORAGE_KEY) || "nexora-one";
+
+  const savedModel = localStorage.getItem(STORAGE_KEY);
+
+  AITHER.selectedModel = OFFICIAL_MODELS[savedModel]
+    ? savedModel
+    : "nexora-one";
 
   let selector = null;
   let menu = null;
@@ -52,18 +94,11 @@
 
     return {
       ...model,
-      id: official.id,
-      name: official.name
+      ...official
     };
   }
 
   function getModelName(modelId) {
-    const model = AITHER.models.find(
-      item => item.id === modelId
-    );
-
-    if (model) return model.name;
-
     return OFFICIAL_MODELS[modelId]?.name || "NEXORA ONE";
   }
 
@@ -82,7 +117,7 @@
         position: fixed;
         width: 340px;
         max-width: calc(100vw - 24px);
-        max-height: min(430px, calc(100vh - 100px));
+        max-height: min(470px, calc(100vh - 100px));
         overflow-x: hidden;
         overflow-y: auto;
         padding: 10px;
@@ -105,14 +140,8 @@
       }
 
       @keyframes aitherModelOpen {
-        from {
-          opacity: 0;
-          transform: translateY(-5px);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
+        from { opacity: 0; transform: translateY(-5px); }
+        to { opacity: 1; transform: translateY(0); }
       }
 
       .aither-model-heading {
@@ -142,13 +171,8 @@
         box-sizing: border-box;
       }
 
-      .aither-model-item:hover {
-        background: rgba(255,255,255,.07);
-      }
-
-      .aither-model-item.selected {
-        background: rgba(124,92,255,.13);
-      }
+      .aither-model-item:hover { background: rgba(255,255,255,.07); }
+      .aither-model-item.selected { background: rgba(124,92,255,.13); }
 
       .aither-model-item > div:first-child {
         flex: 1;
@@ -156,16 +180,30 @@
       }
 
       .aither-model-name {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 7px;
         font-size: 13px;
         font-weight: 600;
         line-height: 1.5;
         overflow-wrap: anywhere;
-        white-space: normal;
+      }
+
+      .aither-model-plan {
+        padding: 1px 7px;
+        border-radius: 20px;
+        background: rgba(124,92,255,.18);
+        color: #b9a9ff;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: .04em;
       }
 
       .aither-model-provider {
         margin-top: 4px;
         font-size: 11px;
+        line-height: 1.45;
         color: #9999a8;
       }
 
@@ -197,24 +235,16 @@
         .aither-model-menu {
           width: min(340px, calc(100vw - 20px));
           max-width: calc(100vw - 20px);
-          max-height: min(380px, calc(100dvh - 90px));
+          max-height: min(430px, calc(100dvh - 90px));
           border-radius: 14px;
           padding: 8px;
         }
 
-        .aither-model-item {
-          padding: 13px 10px;
-        }
-
-        .aither-model-name {
-          font-size: 13px;
-        }
+        .aither-model-item { padding: 13px 10px; }
       }
 
       @media (max-height: 500px) {
-        .aither-model-menu {
-          max-height: calc(100dvh - 70px);
-        }
+        .aither-model-menu { max-height: calc(100dvh - 70px); }
       }
     `;
 
@@ -393,34 +423,30 @@
           throw new Error("Liste des modèles invalide.");
         }
 
-        const models = data.models
+        const backendModels = data.models
           .map(normalizeModel)
           .filter(Boolean);
 
-        // Ne jamais afficher des modèles non autorisés
-        // dans le catalogue public AITHER.
-        AITHER.models = Object.values(OFFICIAL_MODELS)
-          .map(official =>
-            models.find(model => model.id === official.id)
-          )
-          .filter(Boolean);
-
-        if (AITHER.models.length === 0) {
+        if (backendModels.length === 0) {
           throw new Error(
             "Aucun modèle AITHER disponible actuellement."
           );
         }
+
+        /* Le catalogue officiel fait foi : un modèle que /api/models ne
+           connaît pas encore (ONE+, OMNI V1.LITE) s'affiche quand même.
+           Le serveur de chat contrôle ensuite l'accès réel. */
+        AITHER.models = Object.values(OFFICIAL_MODELS).map(official => ({
+          ...(backendModels.find(model => model.id === official.id) || {}),
+          ...official
+        }));
 
         const savedModelExists = AITHER.models.some(
           model => model.id === AITHER.selectedModel
         );
 
         if (!savedModelExists) {
-          const defaultModel = AITHER.models.find(
-            model => model.id === "nexora-one"
-          ) || AITHER.models[0];
-
-          AITHER.selectedModel = defaultModel.id;
+          AITHER.selectedModel = "nexora-one";
 
           localStorage.setItem(
             STORAGE_KEY,
@@ -496,11 +522,21 @@
 
       const name = document.createElement("div");
       name.className = "aither-model-name";
-      name.textContent = model.name;
+
+      const nameText = document.createElement("span");
+      nameText.textContent = model.name;
+      name.appendChild(nameText);
+
+      if (model.minPlan && model.minPlan !== "FREE") {
+        const plan = document.createElement("span");
+        plan.className = "aither-model-plan";
+        plan.textContent = "PRO · ULTRA";
+        name.appendChild(plan);
+      }
 
       const provider = document.createElement("div");
       provider.className = "aither-model-provider";
-      provider.textContent = "AITHER";
+      provider.textContent = model.tagline || "AITHER";
 
       info.append(name, provider);
 
