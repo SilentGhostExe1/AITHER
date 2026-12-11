@@ -12,6 +12,7 @@
 // FIX EDITION PHOTO : Ajout de Cloudflare FLUX.2 Klein + Replicate FLUX Kontext pour modifier une photo existante sans la recréer.
 // FIX BUG VOCAL : Ne détecte plus le mot "écoute" si le message est long (ex: description de personnages).
 // FIX PROMPT ENHANCER : Utilise Gemini pour résumer les longs textes avant de générer l'image, et force la description de l'ethnie.
+// FIX BUG "OK" : Ne déclenche plus l'erreur de photo manquante quand l'utilisateur dit juste "ok" ou "oui".
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -764,7 +765,8 @@ async function callOMNI(messagesToSend, extra = {}) {
 
   if (!hasMedia) {
     const t = normalizeBoldUnicode(lastText).toLowerCase().trim();
-    const wantsEditWithoutPhoto = (t === "oui" || t === "oui oui" || t === "wi" || t === "ok" || t === "ok fais" || t === "vas-y" || t === "vasy" || t === "yes" || t === "yeah" || t === "yep" || t === "si" || t.includes("refais") || t.includes("améliore") || t.includes("amélior") || t.includes("plus nette") || t.includes("plus styl") || t.includes("remake") || t.includes("improve")) && t.length < 80;
+    // FIX BUG "OK" : On retire "ok", "oui", "wi", "yes", "si" de la liste
+    const wantsEditWithoutPhoto = (t.includes("refais") || t.includes("améliore") || t.includes("amélior") || t.includes("plus nette") || t.includes("plus styl") || t.includes("remake") || t.includes("improve") || t.includes("retouche")) && t.length < 80;
     if (wantsEditWithoutPhoto) return { reply: R.noPhoto, imageUrl: null, model: "NEXORA OMNI V1 (sans photo)" };
   }
 
