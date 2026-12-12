@@ -67,7 +67,33 @@ const VIDEO_MODELS = {
   "fal-ltx-2": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/ltx-2/text-to-video", { prompt, duration_seconds: 5, aspect_ratio: "9:16" }) },
   "fal-minimax-hailuo": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/minimax/hailuo-02/text-to-video", { prompt, duration: "6", aspect_ratio: "9:16" }) },
   "fal-cogvideox": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/cogvideox-5b/text-to-video", { prompt, duration: 5, aspect_ratio: "9:16" }) },
-  "fal-kling-2-1": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/kling-video/v2.1/standard/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) }
+  "fal-kling-2-1": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/kling-video/v2.1/standard/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
+  "hf-wan-gratuit": {
+    cost: "GRATUIT", mode: "sync",
+    async start(prompt, duration){
+      const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.HF_API_KEY || "";
+      if(!token) throw new Error("HF_TOKEN manquante dans Vercel");
+      const response = await fetch("https://router.huggingface.co/hf-inference/models/Wan-AI/Wan2.1-T2V-14B", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ inputs: prompt }),
+        signal: AbortSignal.timeout(90000)
+      });
+      const type = String(response.headers.get("content-type")||"").toLowerCase();
+      if(!response.ok){
+        const txt = await response.text().catch(()=> "");
+        throw new Error(`HF Wan ${response.status} ${txt.slice(0,200)}`);
+      }
+      if(!type.includes("video")){
+        const txt = await response.text().catch(()=> "");
+        throw new Error(`HF n'a pas renvoye une video, c'est ${type} ${txt.slice(0,200)}`);
+      }
+      const buf = Buffer.from(await response.arrayBuffer());
+      if(buf.length < 50000) throw new Error("HF video trop petite, c'est une erreur");
+      const base64 = buf.toString("base64");
+      return { status: "succeeded", videoUrl: `data:video/mp4;base64,${base64}` };
+    }
+  }
 };
 async function startReplicate(slug, input){
   const token = process.env.REPLICATE_API_TOKEN;
@@ -91,7 +117,7 @@ async function checkReplicate(jobId){
   if(data.status === "failed" || data.status === "canceled") return { status: "failed" };
   return { status: "processing" };
 }
-const ALL_MODELS = ["pollinations-seedance","replicate-minimax","replicate-wan","fal-wan-2-2","fal-ltx-2","fal-minimax-hailuo","fal-cogvideox","fal-kling-2-1"];
+const ALL_MODELS = ["pollinations-seedance","replicate-minimax","replicate-wan","fal-wan-2-2","fal-ltx-2","fal-minimax-hailuo","fal-cogvideox","fal-kling-2-1","hf-wan-gratuit"];
 async function aiChooseModel(prompt){
   const groqKey = process.env.GROQ_API_KEY || process.env.MODERATION_API_KEY || "";
   if(!groqKey) return [...ALL_MODELS];
@@ -193,7 +219,8 @@ async function handleStart(user, body, res){
     return res.status(502).json({ success: false, code: "VIDEO_GENERATION_FAILED", error: "La creation de la video a echoue. Reessaie dans quelques instants." });
   }
   if(rowId !== undefined){
-    await supabaseRest(`videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`, { method: "PATCH", headers: { "Prefer": "return=minimal" }, body: JSON.stringify({ provider_used: providerUsed, status: started.status, video_url: started.videoUrl || null }) }).catch(error => console.error("[VIDEO] mise a jour :", error.message));
+    const isHF = providerUsed === "hf-wan-gratuit";
+    await supabaseRest(`videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`, { method: "PATCH", headers: { "Prefer": "return=minimal" }, body: JSON.stringify({ provider_used: providerUsed, status: started.status, video_url: isHF ? null : (started.videoUrl || null) }) }).catch(error => console.error("[VIDEO] mise a jour :", error.message));
   }
   return res.status(200).json({ success: true, model: MODEL_NAME, status: started.status, videoUrl: started.videoUrl || null, jobId: started.jobId || null, falModel: started.falModel || null, rowId: rowId ?? null, provider: providerUsed, plan: planName, creditsLeftToday: plan.videos_per_day - (usedToday + 1), captionAbove: "Voila ta video generee 🎬\nDis-moi si tu veux une autre version.", captionBelow: `Creation IA • ${MODEL_NAME} | AITHER Intelligence` });
 }
