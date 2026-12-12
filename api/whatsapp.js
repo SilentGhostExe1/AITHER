@@ -13,6 +13,7 @@
 // FIX BUG VOCAL : Ne détecte plus le mot "écoute" si le message est long (ex: description de personnages).
 // FIX PROMPT ENHANCER : Utilise Gemini pour résumer les longs textes avant de générer l'image, et force la description de l'ethnie.
 // FIX BUG "OK" : Ne déclenche plus l'erreur de photo manquante quand l'utilisateur dit juste "ok" ou "oui".
+// FIX EDITION CREOLE : Ajout de "travay", "fèl", "tankou", "mennaj" dans la détection d'édition + traduction en anglais pour les API d'image.
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -717,7 +718,7 @@ async function callOMNI(messagesToSend, extra = {}) {
 
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
-    const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") || t.includes("recree") || t.includes("recrée") || t.includes("transforme") || t.includes("change") || t.includes("modifie") || t.includes("amélior") || t.includes("amelior") || t.includes("même") || t.includes("meme") || t.includes("pareil") || t.includes("fè l") || t.includes("ankò") || t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") || t.includes("plus nette") || t.includes("nette") || t.includes("styl") || t.includes("propre") || t.includes("clean") || t.includes("génère") || t.includes("genere") || t.includes("cree") || t.includes("crée") || t.includes("remake") || t.includes("redo") || t.includes("edit") || t.includes("retouche") || t.includes("enhance") || t.includes("improve") || t.includes("cleaner") || t.includes("better") || t.includes("sharper") || t.includes("ajoute") || t.includes("ajouter") || t.includes("mets") || t.includes("mettre") || t.includes("enlève") || t.includes("enlever") || t.includes("supprime") || t.includes("supprimer") || t.includes("remplace") || t.includes("remplacer") || t.includes("hot") || t.includes("sexy") || t.includes("beau") || t.includes("belle") || t.includes("magnifique") || t.includes("cool") || t.includes("dope") || t.includes("fire") || t.includes("glow") || t.includes("rends") || t.includes("rend") || t.includes("add") || t.includes("remove") || t.includes("put") || t.includes("place") || t.includes("make it") || t.includes("turn it into");
+    const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") || t.includes("recree") || t.includes("recrée") || t.includes("transforme") || t.includes("change") || t.includes("modifie") || t.includes("amélior") || t.includes("amelior") || t.includes("même") || t.includes("meme") || t.includes("pareil") || t.includes("fè l") || t.includes("fèl") || t.includes("ankò") || t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") || t.includes("plus nette") || t.includes("nette") || t.includes("styl") || t.includes("propre") || t.includes("clean") || t.includes("génère") || t.includes("genere") || t.includes("cree") || t.includes("crée") || t.includes("remake") || t.includes("redo") || t.includes("edit") || t.includes("retouche") || t.includes("enhance") || t.includes("improve") || t.includes("cleaner") || t.includes("better") || t.includes("sharper") || t.includes("ajoute") || t.includes("ajouter") || t.includes("mets") || t.includes("mettre") || t.includes("enlève") || t.includes("enlever") || t.includes("supprime") || t.includes("supprimer") || t.includes("remplace") || t.includes("remplacer") || t.includes("hot") || t.includes("sexy") || t.includes("beau") || t.includes("belle") || t.includes("magnifique") || t.includes("cool") || t.includes("dope") || t.includes("fire") || t.includes("glow") || t.includes("rends") || t.includes("rend") || t.includes("add") || t.includes("remove") || t.includes("put") || t.includes("place") || t.includes("make it") || t.includes("turn it into") || t.includes("travay") || t.includes("tankou") || t.includes("mennaj") || t.includes("travay foto");
     
     if (isEdit) {
       // On prépare le base64 pour les fallbacks
@@ -735,7 +736,7 @@ async function callOMNI(messagesToSend, extra = {}) {
         else if (extra.mediaUrl) mediaPart = await fetchMediaForGemini(extra.mediaUrl);
         if (!mediaPart) throw new Error("Media vide pour édition");
         
-        const editContents = [{ role: "user", parts: [{ text: `Édite / refais cette image selon cette demande : "${lastText}". Garde la même personne / même sujet, même composition, juste applique la modification demandée. Génère la nouvelle image. ${langInstruction}` }, mediaPart] }];
+        const editContents = [{ role: "user", parts: [{ text: `Tu es un éditeur d'image. L'utilisateur a envoyé cette image avec cette instruction : "${lastText}". Tu DOIS modifier cette image exactement comme demandé. Garde la même personne / même sujet, même composition, juste applique la modification demandée (si on te demande un couple "tankou mennaj", ajoute une personne à côté). Ne génère pas une nouvelle image de zéro, modifie celle-ci. Génère l'image modifiée. ${langInstruction}` }, mediaPart] }];
         const editResult = await callGeminiWithFallback(editContents, true, false, langInstruction);
         if (editResult.imageData) return { reply: R.remade, imageUrl: editResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (édition)" };
       } catch(e) {
@@ -744,12 +745,20 @@ async function callOMNI(messagesToSend, extra = {}) {
 
       // 2. Essai avec Cloudflare FLUX.2 Klein (Gratuit)
       if (b64) {
-        const cfEdit = await callCloudflareImageEdit(b64, mime, lastText);
+        // ON TRADUIT LA DEMANDE EN ANGLAIS POUR CLOUDFLARE/REPLICATE (car ils comprennent mieux l'anglais)
+        let editPrompt = lastText;
+        try {
+          const translationPrompt = [{ role: "user", parts: [{ text: `Traduis cette instruction en un prompt d'édition d'image en ANGLAIS pour un modèle IA. Sois très descriptif. Exemple: si on dit "fèl tankou mennaj", traduis par "Add a handsome man next to the woman to make them look like a romantic couple, keep the same background". Instruction : "${lastText}"` }] }];
+          const transRes = await callGeminiWithFallback(translationPrompt, false, false, "");
+          if (transRes.reply) editPrompt = transRes.reply.replace(/"/g, "");
+        } catch(e) {}
+
+        const cfEdit = await callCloudflareImageEdit(b64, mime, editPrompt);
         if(cfEdit) return { reply: R.remade, imageUrl: cfEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Cloudflare (édition)" };
         
         // 3. Essai avec Replicate FLUX Kontext (Payant mais très précis)
         console.log("[OMNI] Cloudflare Edit fail, fallback Replicate Kontext...");
-        const replicateEdit = await callReplicateImageEdit(b64, mime, lastText);
+        const replicateEdit = await callReplicateImageEdit(b64, mime, editPrompt);
         if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate Kontext (édition)" };
       }
 
