@@ -9,8 +9,8 @@
      (une vidéo prend souvent plus de 60 secondes)
    - Pas de dépendance npm : appels REST comme api/chat.js
    - AJOUT : 5 modèles fal en FALLBACK invisible
-     Si Replicate échoue, fal prend le relais avec le même prompt
-     L'utilisateur ne voit jamais l'échec, il reçoit juste sa vidéo
+   - FIX Pollinations : /image?model=seedance (mort) -> /video?model=wan / seedance-pro + clé
+   - FIX fal : hunyuan-video 404 -> kling-video v2.1
 ===================================================== */
 
 "use strict";
@@ -37,15 +37,13 @@ const PLANS = {
 
 /* =====================================================
    2. MODÈLES DE VIDÉO
-   Vérifie ces noms dans ton compte Replicate (page du modèle).
-   + 5 NOUVEAUX modèles fal ajoutés en dessous, en fallback
 ===================================================== */
 const REPLICATE_MINIMAX = "minimax/video-01";
 const REPLICATE_WAN = "wan-video/wan-2.5-t2v";
 
 const REPLICATE_API = "https://api.replicate.com/v1";
 
-// ===== AJOUT FAL - Ne touche pas au reste =====
+// ===== FAL =====
 const FAL_API = "https://queue.fal.run";
 function falKey() {
     return process.env.FAL_KEY || process.env.FAL_API_KEY || process.env.FAL_TOKEN || "";
@@ -63,7 +61,7 @@ async function startFal(modelPath, input) {
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.request_id) {
-        throw new Error(`fal ${modelPath} : ${response.status} ${String(data?.detail || data?.message || "").slice(0, 120)}`);
+        throw new Error(`fal ${modelPath} : ${response.status} ${String(data?.detail || data?.message || "").slice(0, 200)}`);
     }
     return { status: "processing", jobId: data.request_id, falModel: modelPath };
 }
@@ -90,33 +88,47 @@ async function checkFal(modelPath, requestId) {
     if (data.status === "FAILED" || data.status === "CANCELLED") return { status: "failed" };
     return { status: "processing" };
 }
-// ===== FIN AJOUT FAL =====
 
 const VIDEO_MODELS = {
+    // ===== FIX POLLINATIONS - ANCIEN CODE MORT REMPLACÉ =====
     "pollinations-seedance": {
-        cost: "GRATUIT",
+        cost: "POLLINATIONS",
         mode: "sync",
         async start(prompt, duration) {
+            const key = process.env.POLLINATIONS_API_KEY || process.env.POLLINATIONS_KEY || "";
             const seed = Math.floor(Math.random() * 1000000);
-
-            const url =
-                `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}` +
-                `?model=seedance&duration=${duration}&seed=${seed}`;
-
-            const response = await fetch(url, {
-                signal: AbortSignal.timeout(40000)
-            });
-
-            const type = String(response.headers.get("content-type") || "").toLowerCase();
-
-            /* On lit seulement les en-têtes : inutile de télécharger la vidéo ici */
-            try { await response.body?.cancel(); } catch {}
-
-            if (!response.ok || type.startsWith("image/") || type.startsWith("text/")) {
-                throw new Error("Pollinations a échoué");
+            // Nouvel endpoint /video, nouveaux modèles wan / seedance-pro
+            // Ancien /image?model=seedance ne marche plus : 400 Invalid model
+            const modelsToTry = ["wan", "seedance-pro"];
+            let lastErr = null;
+            for (const model of modelsToTry) {
+                try {
+                    const url =
+                        `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}` +
+                        `?model=${model}&duration=${Math.min(Math.max(duration || 5, 4), 8)}&seed=${seed}&aspectRatio=9:16` +
+                        (key ? `&key=${encodeURIComponent(key)}` : "");
+                    const response = await fetch(url, {
+                        headers: key ? { "Authorization": `Bearer ${key}` } : {},
+                        signal: AbortSignal.timeout(60000)
+                    });
+                    const type = String(response.headers.get("content-type") || "").toLowerCase();
+                    if (!response.ok) {
+                        const txt = await response.text().catch(() => "");
+                        throw new Error(`Pollinations ${model} : ${response.status} ${txt.slice(0, 200)}`);
+                    }
+                    if (type.includes("json") || type.startsWith("text/")) {
+                        const txt = await response.text().catch(() => "");
+                        try { await response.body?.cancel(); } catch {}
+                        throw new Error(`Pollinations ${model} a renvoyé du JSON : ${txt.slice(0, 200)}`);
+                    }
+                    try { await response.body?.cancel(); } catch {}
+                    return { status: "succeeded", videoUrl: url };
+                } catch (e) {
+                    lastErr = e;
+                    console.error(`[VIDEO] Pollinations ${model} échoué:`, e.message);
+                }
             }
-
-            return { status: "succeeded", videoUrl: url };
+            throw lastErr || new Error("Pollinations a échoué");
         }
     },
 
@@ -139,28 +151,27 @@ const VIDEO_MODELS = {
         })
     },
 
-    // ===== 5 NOUVEAUX MODÈLES FAL - FALLBACK INVISIBLE =====
-    // Même prompt, même durée, même format vertical. L'utilisateur ne voit rien.
+    // ===== 5 MODÈLES FAL - NOMS CORRIGÉS =====
     "fal-wan-2-2": {
-        cost: "FAL-GRATUIT",
+        cost: "FAL",
         mode: "async",
-        start: (prompt, duration) => startFal("fal-ai/wan/v2.2-a14b/text-to-video", {
+        start: (prompt, duration) => startFal("fal-ai/wan-2.2/text-to-video", {
             prompt,
-            duration: Math.min(Math.max(duration || 5, 5), 10),
+            duration: "5",
             aspect_ratio: "9:16"
         })
     },
-    "fal-ltx-2-5": {
-        cost: "FAL-GRATUIT",
+    "fal-ltx-2": {
+        cost: "FAL",
         mode: "async",
-        start: (prompt, duration) => startFal("fal-ai/ltx-2.5/text-to-video", {
+        start: (prompt, duration) => startFal("fal-ai/ltx-2/text-to-video", {
             prompt,
-            duration_seconds: Math.min(Math.max(duration || 5, 4), 10),
+            duration_seconds: 5,
             aspect_ratio: "9:16"
         })
     },
     "fal-minimax-hailuo": {
-        cost: "FAL-GRATUIT",
+        cost: "FAL",
         mode: "async",
         start: (prompt, duration) => startFal("fal-ai/minimax/hailuo-02/text-to-video", {
             prompt,
@@ -169,99 +180,65 @@ const VIDEO_MODELS = {
         })
     },
     "fal-cogvideox": {
-        cost: "FAL-GRATUIT",
+        cost: "FAL",
         mode: "async",
         start: (prompt, duration) => startFal("fal-ai/cogvideox-5b/text-to-video", {
             prompt,
-            duration: Math.min(Math.max(duration || 5, 5), 10),
+            duration: 5,
             aspect_ratio: "9:16"
         })
     },
-    "fal-hunyuan-video": {
-        cost: "FAL-GRATUIT",
+    "fal-kling-2-1": {
+        cost: "FAL",
         mode: "async",
-        start: (prompt, duration) => startFal("fal-ai/hunyuan-video/text-to-video", {
+        start: (prompt, duration) => startFal("fal-ai/kling-video/v2.1/standard/text-to-video", {
             prompt,
-            duration: Math.min(Math.max(duration || 5, 5), 10),
+            duration: "5",
             aspect_ratio: "9:16"
         })
     }
-    // ===== FIN 5 NOUVEAUX =====
 };
 
 async function startReplicate(slug, input) {
     const token = process.env.REPLICATE_API_TOKEN;
-
     if (!token) throw new Error("REPLICATE_API_TOKEN manquant");
-
     const response = await fetch(`${REPLICATE_API}/models/${slug}/predictions`, {
         method: "POST",
-        headers: {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json"
-        },
+        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ input }),
         signal: AbortSignal.timeout(20000)
     });
-
     const data = await response.json().catch(() => null);
-
     if (!response.ok || !data?.id) {
-        throw new Error(
-            `Replicate ${slug} : ${response.status} ${String(data?.detail || data?.title || "").slice(0, 120)}`
-        );
+        throw new Error(`Replicate ${slug} : ${response.status} ${String(data?.detail || data?.title || "").slice(0, 120)}`);
     }
-
     return { status: "processing", jobId: data.id };
 }
 
 async function checkReplicate(jobId) {
     const token = process.env.REPLICATE_API_TOKEN;
-
     if (!token) throw new Error("REPLICATE_API_TOKEN manquant");
-
-    const response = await fetch(
-        `${REPLICATE_API}/predictions/${encodeURIComponent(jobId)}`,
-        {
-            headers: { "Authorization": `Bearer ${token}` },
-            signal: AbortSignal.timeout(15000)
-        }
-    );
-
+    const response = await fetch(`${REPLICATE_API}/predictions/${encodeURIComponent(jobId)}`, {
+        headers: { "Authorization": `Bearer ${token}` },
+        signal: AbortSignal.timeout(15000)
+    });
     const data = await response.json().catch(() => null);
-
-    if (!response.ok || !data) {
-        throw new Error(`Replicate statut : ${response.status}`);
-    }
-
+    if (!response.ok || !data) throw new Error(`Replicate statut : ${response.status}`);
     if (data.status === "succeeded") {
         const output = Array.isArray(data.output) ? data.output[0] : data.output;
-
-        if (typeof output !== "string" || !output) {
-            return { status: "failed" };
-        }
-
+        if (typeof output !== "string" || !output) return { status: "failed" };
         return { status: "succeeded", videoUrl: output };
     }
-
-    if (data.status === "failed" || data.status === "canceled") {
-        return { status: "failed" };
-    }
-
+    if (data.status === "failed" || data.status === "canceled") return { status: "failed" };
     return { status: "processing" };
 }
 
 /* =====================================================
    3. L'IA CHOISIT LE MODÈLE
-   AJOUT : on garde ton ordre d'origine en premier,
-   puis on ajoute les 5 fal à la fin comme secours.
-   L'utilisateur ne voit jamais le changement.
 ===================================================== */
 function aiChooseModel(prompt) {
     const p = prompt.toLowerCase();
-
-    const falFallback = ["fal-wan-2-2", "fal-ltx-2-5", "fal-minimax-hailuo", "fal-cogvideox", "fal-hunyuan-video"];
-
+    const falFallback = ["fal-wan-2-2", "fal-ltx-2", "fal-minimax-hailuo", "fal-cogvideox", "fal-kling-2-1"];
     if (
         p.includes("danse") || p.includes("dance") ||
         p.includes("combat") || p.includes("fight") ||
@@ -270,7 +247,6 @@ function aiChooseModel(prompt) {
     ) {
         return ["replicate-wan", "replicate-minimax", "pollinations-seedance", ...falFallback];
     }
-
     return ["pollinations-seedance", "replicate-minimax", "replicate-wan", ...falFallback];
 }
 
@@ -281,82 +257,46 @@ function supabaseConfig() {
     const url = process.env.SUPABASE_URL;
     const anonKey = process.env.SUPABASE_ANON_KEY;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-    if (!url || !anonKey || !serviceKey) {
-        throw new Error("Configuration Supabase manquante");
-    }
-
+    if (!url || !anonKey || !serviceKey) throw new Error("Configuration Supabase manquante");
     return { url: url.replace(/\/+$/, ""), anonKey, serviceKey };
 }
 
 async function supabaseRest(path, options = {}) {
     const config = supabaseConfig();
-
     const response = await fetch(`${config.url}/rest/v1/${path}`, {
         ...options,
-        headers: {
-            "apikey": config.serviceKey,
-            "Authorization": `Bearer ${config.serviceKey}`,
-            "Content-Type": "application/json",
-            ...options.headers
-        },
+        headers: { "apikey": config.serviceKey, "Authorization": `Bearer ${config.serviceKey}`, "Content-Type": "application/json", ...options.headers },
         cache: "no-store",
         signal: AbortSignal.timeout(15000)
     });
-
     const text = await response.text();
-
     let data = null;
-
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-
-    if (!response.ok) {
-        throw new Error(`Supabase ${response.status} ${String(data?.message || "").slice(0, 120)}`);
-    }
-
+    if (!response.ok) throw new Error(`Supabase ${response.status} ${String(data?.message || "").slice(0, 120)}`);
     return { data, headers: response.headers };
 }
 
 async function authenticateUser(req) {
     const authorization = req.headers.authorization || "";
-
     if (!authorization.startsWith("Bearer ")) return null;
-
     const token = authorization.slice(7).trim();
-
     if (!token) return null;
-
     const config = supabaseConfig();
-
     const response = await fetch(`${config.url}/auth/v1/user`, {
-        headers: {
-            "apikey": config.anonKey,
-            "Authorization": `Bearer ${token}`
-        },
+        headers: { "apikey": config.anonKey, "Authorization": `Bearer ${token}` },
         cache: "no-store",
         signal: AbortSignal.timeout(10000)
     });
-
     if (!response.ok) return null;
-
     const user = await response.json().catch(() => null);
-
     return user?.id ? user : null;
 }
 
 async function getPlanName(user) {
-    if (user.email && ULTRA_EMAILS.has(String(user.email).toLowerCase())) {
-        return "ULTRA";
-    }
-
+    if (user.email && ULTRA_EMAILS.has(String(user.email).toLowerCase())) return "ULTRA";
     try {
-        const { data } = await supabaseRest(
-            `user_plans?user_id=eq.${encodeURIComponent(user.id)}&select=plan`,
-            { method: "GET" }
-        );
-
+        const { data } = await supabaseRest(`user_plans?user_id=eq.${encodeURIComponent(user.id)}&select=plan`, { method: "GET" });
         const plan = String(data?.[0]?.plan || "FREE").toUpperCase();
-
         return PLANS[plan] ? plan : "FREE";
     } catch (error) {
         console.error("[VIDEO] plan illisible :", error.message);
@@ -366,157 +306,73 @@ async function getPlanName(user) {
 
 async function countVideosToday(userId) {
     const day = new Date().toISOString().split("T")[0];
-
     const { headers } = await supabaseRest(
         `videos?user_id=eq.${encodeURIComponent(userId)}` +
         `&created_at=gte.${day}T00:00:00Z&select=id`,
-        {
-            method: "GET",
-            headers: { "Prefer": "count=exact", "Range": "0-0" }
-        }
+        { method: "GET", headers: { "Prefer": "count=exact", "Range": "0-0" } }
     );
-
     const total = Number(String(headers.get("content-range") || "").split("/")[1]);
-
     return Number.isFinite(total) ? total : 0;
 }
 
 /* =====================================================
-   5. ACTIONS - INCHANGÉ SAUF : pause 2s entre essais + support fal dans status
+   5. ACTIONS
 ===================================================== */
 const SAFE_ID = /^[0-9a-zA-Z_-]{1,80}$/;
 
 async function handleStart(user, body, res) {
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-
     if (prompt.length < 3 || prompt.length > 800) {
-        return res.status(400).json({
-            success: false,
-            error: "Décris la vidéo en 3 à 800 caractères."
-        });
+        return res.status(400).json({ success: false, error: "Décris la vidéo en 3 à 800 caractères." });
     }
-
     const planName = await getPlanName(user);
     const plan = PLANS[planName];
-
     if (plan.videos_per_day === 0) {
-        return res.status(403).json({
-            success: false,
-            code: "FEATURE_REQUIRES_PLAN",
-            error: "La génération de vidéos nécessite un abonnement PRO ou ULTRA.",
-            requiredPlan: "PRO",
-            plan: planName
-        });
+        return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: "La génération de vidéos nécessite un abonnement PRO ou ULTRA.", requiredPlan: "PRO", plan: planName });
     }
-
     const usedToday = await countVideosToday(user.id);
-
     if (usedToday >= plan.videos_per_day) {
-        return res.status(402).json({
-            success: false,
-            code: "LIMITE_ATTEINTE",
-            model: MODEL_NAME,
-            plan: planName,
-            error:
-                `Tu es en ${plan.label}, tu as déjà fait ${usedToday} vidéo(s) aujourd'hui. ` +
-                (planName === "PRO"
-                    ? "Passe en ULTRA 5$ pour plus."
-                    : "Reviens demain.")
-        });
+        return res.status(402).json({ success: false, code: "LIMITE_ATTEINTE", model: MODEL_NAME, plan: planName, error: `Tu es en ${plan.label}, tu as déjà fait ${usedToday} vidéo(s) aujourd'hui. ` + (planName === "PRO" ? "Passe en ULTRA 5$ pour plus." : "Reviens demain.") });
     }
-
-    const cleanPrompt = prompt
-        .replace(/\bfoot\b/gi, "soccer")
-        .replace(/\bfootball\b/gi, "soccer");
-
-    const finalPrompt =
-        `${cleanPrompt}, cinematic, purple and blue neon glow, AITHER style, vertical video`;
-
+    const cleanPrompt = prompt.replace(/\bfoot\b/gi, "soccer").replace(/\bfootball\b/gi, "soccer");
+    const finalPrompt = `${cleanPrompt}, cinematic, purple and blue neon glow, AITHER style, vertical video`;
     const order = aiChooseModel(prompt);
-
     console.log(`[VIDEO] ordre choisi : ${order.join(" -> ")}`);
-
-    /* On réserve le crédit avant de lancer, pour éviter les doubles requêtes */
     const { data: inserted } = await supabaseRest("videos", {
         method: "POST",
         headers: { "Prefer": "return=representation" },
-        body: JSON.stringify({
-            user_id: user.id,
-            prompt,
-            prompt_final: finalPrompt,
-            status: "processing",
-            model_used: MODEL_NAME,
-            ai_chose_model: true,
-            plan_used: planName,
-            duration: plan.duration,
-            quality: plan.quality
-        })
+        body: JSON.stringify({ user_id: user.id, prompt, prompt_final: finalPrompt, status: "processing", model_used: MODEL_NAME, ai_chose_model: true, plan_used: planName, duration: plan.duration, quality: plan.quality })
     });
-
     const rowId = inserted?.[0]?.id;
-
     let started = null;
     let providerUsed = null;
-    let lastError = null;
-
     for (const name of order) {
         try {
             started = await VIDEO_MODELS[name].start(finalPrompt, plan.duration);
             providerUsed = name;
-            // AJOUT : on garde le falModel pour le suivi dans handleStatus
             if (started?.falModel) started.falModel = started.falModel;
             console.log(`[VIDEO] ✅ ${name} a réussi, on s'arrête là`);
             break;
         } catch (error) {
-            lastError = error;
             console.error(`[VIDEO] ${name} a échoué, on passe au suivant :`, error.message);
-            // AJOUT : petite pause 2s pour éviter le 429 Replicate / fal
             await sleep(2000);
         }
     }
-
     if (!started) {
-        /* Rend le crédit réservé */
         if (rowId !== undefined) {
-            await supabaseRest(
-                `videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`,
-                { method: "DELETE" }
-            ).catch(() => {});
+            await supabaseRest(`videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`, { method: "DELETE" }).catch(() => {});
         }
-
-        return res.status(502).json({
-            success: false,
-            code: "VIDEO_GENERATION_FAILED",
-            error: "La création de la vidéo a échoué. Réessaie dans quelques instants."
-        });
+        return res.status(502).json({ success: false, code: "VIDEO_GENERATION_FAILED", error: "La création de la vidéo a échoué. Réessaie dans quelques instants." });
     }
-
     if (rowId !== undefined) {
-        await supabaseRest(
-            `videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`,
-            {
-                method: "PATCH",
-                headers: { "Prefer": "return=minimal" },
-                body: JSON.stringify({
-                    provider_used: providerUsed,
-                    status: started.status,
-                    video_url: started.videoUrl || null
-                })
-            }
-        ).catch(error => console.error("[VIDEO] mise à jour :", error.message));
+        await supabaseRest(`videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`, {
+            method: "PATCH",
+            headers: { "Prefer": "return=minimal" },
+            body: JSON.stringify({ provider_used: providerUsed, status: started.status, video_url: started.videoUrl || null })
+        }).catch(error => console.error("[VIDEO] mise à jour :", error.message));
     }
-
     return res.status(200).json({
-        success: true,
-        model: MODEL_NAME,
-        status: started.status,
-        videoUrl: started.videoUrl || null,
-        jobId: started.jobId || null,
-        falModel: started.falModel || null,
-        rowId: rowId ?? null,
-        provider: providerUsed,
-        plan: planName,
-        creditsLeftToday: plan.videos_per_day - (usedToday + 1),
+        success: true, model: MODEL_NAME, status: started.status, videoUrl: started.videoUrl || null, jobId: started.jobId || null, falModel: started.falModel || null, rowId: rowId ?? null, provider: providerUsed, plan: planName, creditsLeftToday: plan.videos_per_day - (usedToday + 1),
         captionAbove: "Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",
         captionBelow: `Création IA • ${MODEL_NAME} | AITHER Intelligence`
     });
@@ -524,23 +380,20 @@ async function handleStart(user, body, res) {
 
 async function handleStatus(user, body, res) {
     const { jobId, rowId, provider } = body;
-
     if (
         typeof jobId !== "string" || !SAFE_ID.test(jobId) ||
         typeof provider !== "string" || !(provider.startsWith("replicate-") || provider.startsWith("fal-"))
     ) {
         return res.status(400).json({ success: false, error: "Suivi invalide." });
     }
-
-    // AJOUT : si c'est un job fal, on utilise checkFal, sinon checkReplicate comme avant
     let result;
     if (provider.startsWith("fal-")) {
         const falModelMap = {
-            "fal-wan-2-2": "fal-ai/wan/v2.2-a14b/text-to-video",
-            "fal-ltx-2-5": "fal-ai/ltx-2.5/text-to-video",
+            "fal-wan-2-2": "fal-ai/wan-2.2/text-to-video",
+            "fal-ltx-2": "fal-ai/ltx-2/text-to-video",
             "fal-minimax-hailuo": "fal-ai/minimax/hailuo-02/text-to-video",
             "fal-cogvideox": "fal-ai/cogvideox-5b/text-to-video",
-            "fal-hunyuan-video": "fal-ai/hunyuan-video/text-to-video"
+            "fal-kling-2-1": "fal-ai/kling-video/v2.1/standard/text-to-video"
         };
         const falModel = body.falModel || falModelMap[provider];
         if (!falModel) return res.status(400).json({ success: false, error: "Modèle fal inconnu." });
@@ -548,12 +401,10 @@ async function handleStatus(user, body, res) {
     } else {
         result = await checkReplicate(jobId);
     }
-
     const rowFilter =
         rowId !== undefined && rowId !== null && SAFE_ID.test(String(rowId))
             ? `videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}`
             : null;
-
     if (rowFilter && result.status === "succeeded") {
         await supabaseRest(rowFilter, {
             method: "PATCH",
@@ -561,16 +412,11 @@ async function handleStatus(user, body, res) {
             body: JSON.stringify({ status: "succeeded", video_url: result.videoUrl })
         }).catch(error => console.error("[VIDEO] mise à jour :", error.message));
     }
-
-    /* Échec : le crédit est rendu */
     if (rowFilter && result.status === "failed") {
         await supabaseRest(rowFilter, { method: "DELETE" }).catch(() => {});
     }
-
     return res.status(200).json({
-        success: true,
-        status: result.status,
-        videoUrl: result.videoUrl || null,
+        success: true, status: result.status, videoUrl: result.videoUrl || null,
         captionAbove: "Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",
         captionBelow: `Création IA • ${MODEL_NAME} | AITHER Intelligence`
     });
@@ -581,35 +427,19 @@ async function handleStatus(user, body, res) {
 ===================================================== */
 export default async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
-
     if (req.method !== "POST") {
         res.setHeader("Allow", "POST");
         return res.status(405).json({ success: false, error: "POST uniquement." });
     }
-
     try {
         const user = await authenticateUser(req);
-
-        if (!user) {
-            return res.status(401).json({
-                success: false,
-                error: "Session invalide. Veuillez vous reconnecter."
-            });
-        }
-
+        if (!user) return res.status(401).json({ success: false, error: "Session invalide. Veuillez vous reconnecter." });
         const body = req.body || {};
-
         if (body.action === "start") return await handleStart(user, body, res);
         if (body.action === "status") return await handleStatus(user, body, res);
-
         return res.status(400).json({ success: false, error: "Action inconnue." });
-
     } catch (error) {
         console.error("[VIDEO ERROR]", error.message);
-
-        return res.status(500).json({
-            success: false,
-            error: "Une erreur interne est survenue. Réessaie plus tard."
-        });
+        return res.status(500).json({ success: false, error: "Une erreur interne est survenue. Réessaie plus tard." });
     }
 }
