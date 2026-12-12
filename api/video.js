@@ -53,7 +53,7 @@ const VIDEO_MODELS = {
         for(const key of keysToTry){
           try{
             const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}?model=${model}&duration=${Math.min(Math.max(duration||5,4),8)}&seed=${seed}&aspectRatio=9:16` + (key ? `&key=${encodeURIComponent(key)}` : "");
-            const response = await fetch(url, { headers: key ? { "Authorization": `Bearer ${key}` } : {}, signal: AbortSignal.timeout(45000) }); // Réduit à 45s pour Vercel
+            const response = await fetch(url, { headers: key ? { "Authorization": `Bearer ${key}` } : {}, signal: AbortSignal.timeout(45000) });
             const type = String(response.headers.get("content-type")||"").toLowerCase();
             const len = Number(response.headers.get("content-length") || "0");
             if(!response.ok) throw new Error(`Pollinations ${model} ${key ? "avec cle" : "sans cle"} HTTP ${response.status}`);
@@ -69,27 +69,28 @@ const VIDEO_MODELS = {
   },
   "replicate-minimax": { cost: "PAYANT", mode: "async", start: (prompt) => startReplicate(REPLICATE_MINIMAX, { prompt, prompt_optimizer: true }) },
   "replicate-wan": { cost: "PAYANT", mode: "async", start: (prompt, duration) => startReplicate(REPLICATE_WAN, { prompt, duration, aspect_ratio: "9:16" }) },
-  "fal-wan-2-2": { cost: "FAL", mode: "async", start: (prompt) => startFal("fal-ai/wan/v2.2/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
-  "fal-ltx-2": { cost: "FAL", mode: "async", start: (prompt) => startFal("fal-ai/ltx-2-19b/text-to-video", { prompt, duration_seconds: 5, aspect_ratio: "9:16" }) },
-  "fal-minimax-hailuo": { cost: "FAL", mode: "async", start: (prompt) => startFal("fal-ai/minimax/hailuo-02/text-to-video", { prompt, duration: "6", aspect_ratio: "9:16" }) },
   "fal-kling-2-1": { cost: "FAL", mode: "async", start: (prompt) => startFal("fal-ai/kling-video/v2.1/standard/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
+  "fal-minimax-hailuo": { cost: "FAL", mode: "async", start: (prompt) => startFal("fal-ai/minimax/hailuo-02/text-to-video", { prompt, duration: "6", aspect_ratio: "9:16" }) },
+  "fal-wan-2-2": { cost: "FAL", mode: "async", start: (prompt) => startFal("fal-ai/wan/v2.2/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
   "hf-wan-gratuit": {
     cost: "GRATUIT", mode: "sync",
     async start(prompt, duration){
       const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.HF_API_KEY || "";
-      const space = "Wan-AI/Wan2.1-T2V-1.3B";
-      const base = `https://huggingface.co/spaces/${space}`;
+      // NOUVEAU SPACE QUI FONCTIONNE
+      const space = "THUDM/CogVideoX-5B"; 
+      const base = `https://${space.replace("/", "-").toLowerCase()}.hf.space`;
       const session = `aither-${Date.now()}-${Math.floor(Math.random()*1000)}`;
+      
       const join = await fetch(`${base}/gradio_api/queue/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { "Authorization": `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ data: [prompt, 5, 9, 16, 42, 1], fn_index: 0, session_hash: session }),
+        // Les paramètres dépendent du Space CogVideoX
+        body: JSON.stringify({ data: [prompt, 6, 8, 720, 480, 42], fn_index: 0, session_hash: session }), 
         signal: AbortSignal.timeout(15000)
       });
       if(!join.ok) throw new Error(`HF Space join ${join.status} ${(await join.text().catch(()=> "")).slice(0,200)}`);
       const { event_id } = await join.json();
       
-      // RÉDUIT À 8 ESSAIS (40 secondes max) POUR NE PAS DÉPASSER LE TIMEOUT VERCEL DE 60S
       for(let i=0; i<8; i++){
         await sleep(5000);
         const stream = await fetch(`${base}/gradio_api/queue/data?session_hash=${session}&event_id=${event_id}`, {
@@ -134,7 +135,7 @@ async function checkReplicate(jobId){
   return { status: "processing" };
 }
 
-const ALL_MODELS = ["pollinations-seedance","fal-kling-2-1","fal-minimax-hailuo","fal-wan-2-2","fal-ltx-2","replicate-minimax","replicate-wan","hf-wan-gratuit"];
+const ALL_MODELS = ["pollinations-seedance","fal-kling-2-1","fal-minimax-hailuo","fal-wan-2-2","replicate-minimax","replicate-wan","hf-wan-gratuit"];
 
 async function aiChooseModel(prompt){
   const groqKey = process.env.GROQ_API_KEY || process.env.MODERATION_API_KEY || "";
@@ -144,7 +145,8 @@ async function aiChooseModel(prompt){
       method: "POST",
       headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        // ON CHANGE LE MODELE GROQ POUR UN MODELE QUI EXISTE A COUP SUR
+        model: "llama3-8b-8192", 
         messages: [{ role: "user", content: `Tu es le routeur video de NEXORA. Prompt utilisateur: "${prompt.replace(/"/g,'')}". Modeles dispo: ${ALL_MODELS.join(", ")}. Classe-les du meilleur au pire pour ce prompt. Reponds UNIQUEMENT {"order":["...","..."]}` }],
         temperature: 0, max_tokens: 200
       }),
@@ -242,7 +244,7 @@ async function handleStart(user, body, res){
       break;
     }catch(error){
       console.error(`[VIDEO] ❌ ${name} a echoue, on passe au suivant :`, error.message);
-      await sleep(1000); // Réduit à 1s pour ne pas exploser le timeout
+      await sleep(1000);
     }
   }
 
