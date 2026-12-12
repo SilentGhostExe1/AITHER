@@ -41,30 +41,32 @@ const VIDEO_MODELS = {
   "pollinations-seedance": {
     cost: "POLLINATIONS", mode: "sync",
     async start(prompt, duration){
-      const key = process.env.POLLINATIONS_API_KEY || process.env.POLLINATIONS_KEY || "";
       const seed = Math.floor(Math.random()*1000000);
       const modelsToTry = ["wan", "seedance-pro"];
       let lastErr = null;
       for(const model of modelsToTry){
-        try{
-          const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}?model=${model}&duration=${Math.min(Math.max(duration||5,4),8)}&seed=${seed}&aspectRatio=9:16` + (key ? `&key=${encodeURIComponent(key)}` : "");
-          const response = await fetch(url, { headers: key ? { "Authorization": `Bearer ${key}` } : {}, signal: AbortSignal.timeout(60000) });
-          const type = String(response.headers.get("content-type")||"").toLowerCase();
-          const len = Number(response.headers.get("content-length") || "0");
-          if(!response.ok) throw new Error(`Pollinations ${model} HTTP ${response.status}`);
-          if(!type.includes("video")) throw new Error(`Pollinations ${model} pas une video, c'est ${type} -> ECHEC`);
-          if(len > 0 && len < 50000) throw new Error(`Pollinations ${model} video trop petite -> ECHEC`);
-          try{ await response.body?.cancel(); }catch{}
-          return { status: "succeeded", videoUrl: url };
-        }catch(e){ lastErr = e; console.error(`[VIDEO] Pollinations ${model} ECHEC:`, e.message); }
+        const keysToTry = ["", process.env.POLLINATIONS_API_KEY || process.env.POLLINATIONS_KEY || ""];
+        for(const key of keysToTry){
+          try{
+            const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}?model=${model}&duration=${Math.min(Math.max(duration||5,4),8)}&seed=${seed}&aspectRatio=9:16` + (key ? `&key=${encodeURIComponent(key)}` : "");
+            const response = await fetch(url, { headers: key ? { "Authorization": `Bearer ${key}` } : {}, signal: AbortSignal.timeout(60000) });
+            const type = String(response.headers.get("content-type")||"").toLowerCase();
+            const len = Number(response.headers.get("content-length") || "0");
+            if(!response.ok) throw new Error(`Pollinations ${model} ${key ? "avec cle" : "sans cle"} HTTP ${response.status}`);
+            if(!type.includes("video")) throw new Error(`Pollinations ${model} pas une video, c'est ${type} -> ECHEC`);
+            if(len > 0 && len < 50000) throw new Error(`Pollinations ${model} video trop petite -> ECHEC`);
+            try{ await response.body?.cancel(); }catch{}
+            return { status: "succeeded", videoUrl: url };
+          }catch(e){ lastErr = e; console.error(`[VIDEO] Pollinations ${model} ECHEC:`, e.message); }
+        }
       }
       throw lastErr || new Error("Pollinations a echoue");
     }
   },
   "replicate-minimax": { cost: "PAYANT", mode: "async", start: (prompt) => startReplicate(REPLICATE_MINIMAX, { prompt, prompt_optimizer: true }) },
   "replicate-wan": { cost: "PAYANT", mode: "async", start: (prompt, duration) => startReplicate(REPLICATE_WAN, { prompt, duration, aspect_ratio: "9:16" }) },
-  "fal-wan-2-2": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/wan-2.2/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
-  "fal-ltx-2": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/ltx-2/text-to-video", { prompt, duration_seconds: 5, aspect_ratio: "9:16" }) },
+  "fal-wan-2-2": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/wan/v2.2/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
+  "fal-ltx-2": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/ltx-2-19b/text-to-video", { prompt, duration_seconds: 5, aspect_ratio: "9:16" }) },
   "fal-minimax-hailuo": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/minimax/hailuo-02/text-to-video", { prompt, duration: "6", aspect_ratio: "9:16" }) },
   "fal-cogvideox": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/cogvideox-5b/text-to-video", { prompt, duration: 5, aspect_ratio: "9:16" }) },
   "fal-kling-2-1": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/kling-video/v2.1/standard/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
@@ -73,25 +75,31 @@ const VIDEO_MODELS = {
     async start(prompt, duration){
       const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.HF_API_KEY || "";
       if(!token) throw new Error("HF_TOKEN manquante dans Vercel");
-      const response = await fetch("https://router.huggingface.co/hf-inference/models/Wan-AI/Wan2.1-T2V-14B", {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ inputs: prompt }),
-        signal: AbortSignal.timeout(90000)
-      });
-      const type = String(response.headers.get("content-type")||"").toLowerCase();
-      if(!response.ok){
-        const txt = await response.text().catch(()=> "");
-        throw new Error(`HF Wan ${response.status} ${txt.slice(0,200)}`);
+      const models = ["Wan-AI/Wan2.1-T2V-1.3B", "Wan-AI/Wan2.2-T2V-A14B", "Lightricks/LTX-Video"];
+      let lastErr = null;
+      for(const m of models){
+        try{
+          const response = await fetch(`https://router.huggingface.co/hf-inference/models/${m}`, {
+            method: "POST",
+            headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ inputs: prompt, parameters: { num_frames: 81 } }),
+            signal: AbortSignal.timeout(90000)
+          });
+          const type = String(response.headers.get("content-type")||"").toLowerCase();
+          if(!response.ok){
+            const txt = await response.text().catch(()=> "");
+            throw new Error(`HF ${m} ${response.status} ${txt.slice(0,200)}`);
+          }
+          if(!type.includes("video")){
+            const txt = await response.text().catch(()=> "");
+            throw new Error(`HF ${m} pas une video ${type} ${txt.slice(0,200)}`);
+          }
+          const buf = Buffer.from(await response.arrayBuffer());
+          if(buf.length < 50000) throw new Error(`HF ${m} video trop petite`);
+          return { status: "succeeded", videoUrl: `data:video/mp4;base64,${buf.toString("base64")}` };
+        }catch(e){ lastErr = e; console.error(`[VIDEO] HF ${m} ECHEC:`, e.message); }
       }
-      if(!type.includes("video")){
-        const txt = await response.text().catch(()=> "");
-        throw new Error(`HF n'a pas renvoye une video, c'est ${type} ${txt.slice(0,200)}`);
-      }
-      const buf = Buffer.from(await response.arrayBuffer());
-      if(buf.length < 50000) throw new Error("HF video trop petite, c'est une erreur");
-      const base64 = buf.toString("base64");
-      return { status: "succeeded", videoUrl: `data:video/mp4;base64,${base64}` };
+      throw lastErr || new Error("HF a echoue");
     }
   }
 };
@@ -126,9 +134,9 @@ async function aiChooseModel(prompt){
       method: "POST",
       headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "openai/gpt-oss-20b",
-        messages: [{ role: "user", content: `Tu es le routeur video de NEXORA. Prompt utilisateur: "${prompt.replace(/"/g,'')}". Modeles dispo: ${ALL_MODELS.join(", ")}. Classe-les du meilleur au pire pour ce prompt, en pensant mouvement, son, qualite. Reponds UNIQUEMENT en JSON: {"order":["...","..."]}` }],
-        response_format: { type: "json_object" }, temperature: 0, max_tokens: 200
+        model: "llama-3.3-70b-versatile",
+        messages: [{ role: "user", content: `Tu es le routeur video de NEXORA. Prompt utilisateur: "${prompt.replace(/"/g,'')}". Modeles dispo: ${ALL_MODELS.join(", ")}. Classe-les du meilleur au pire pour ce prompt. Reponds UNIQUEMENT {"order":["...","..."]}` }],
+        temperature: 0, max_tokens: 200
       }),
       signal: AbortSignal.timeout(6000)
     });
@@ -229,7 +237,7 @@ async function handleStatus(user, body, res){
   if(typeof jobId !== "string" || !SAFE_ID.test(jobId) || typeof provider !== "string" || !(provider.startsWith("replicate-") || provider.startsWith("fal-"))) return res.status(400).json({ success: false, error: "Suivi invalide." });
   let result;
   if(provider.startsWith("fal-")){
-    const falModelMap = { "fal-wan-2-2": "fal-ai/wan-2.2/text-to-video", "fal-ltx-2": "fal-ai/ltx-2/text-to-video", "fal-minimax-hailuo": "fal-ai/minimax/hailuo-02/text-to-video", "fal-cogvideox": "fal-ai/cogvideox-5b/text-to-video", "fal-kling-2-1": "fal-ai/kling-video/v2.1/standard/text-to-video" };
+    const falModelMap = { "fal-wan-2-2": "fal-ai/wan/v2.2/text-to-video", "fal-ltx-2": "fal-ai/ltx-2-19b/text-to-video", "fal-minimax-hailuo": "fal-ai/minimax/hailuo-02/text-to-video", "fal-cogvideox": "fal-ai/cogvideox-5b/text-to-video", "fal-kling-2-1": "fal-ai/kling-video/v2.1/standard/text-to-video" };
     const falModel = body.falModel || falModelMap[provider];
     if(!falModel) return res.status(400).json({ success: false, error: "Modele fal inconnu." });
     result = await checkFal(falModel, jobId);
