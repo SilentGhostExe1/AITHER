@@ -8,6 +8,9 @@
    - Génération en deux temps : "start" lance, "status" suit l'avancement
      (une vidéo prend souvent plus de 60 secondes)
    - Pas de dépendance npm : appels REST comme api/chat.js
+   - AJOUT : 5 modèles fal en FALLBACK invisible
+     Si Replicate échoue, fal prend le relais avec le même prompt
+     L'utilisateur ne voit jamais l'échec, il reçoit juste sa vidéo
 ===================================================== */
 
 "use strict";
@@ -35,11 +38,59 @@ const PLANS = {
 /* =====================================================
    2. MODÈLES DE VIDÉO
    Vérifie ces noms dans ton compte Replicate (page du modèle).
+   + 5 NOUVEAUX modèles fal ajoutés en dessous, en fallback
 ===================================================== */
 const REPLICATE_MINIMAX = "minimax/video-01";
 const REPLICATE_WAN = "wan-video/wan-2.5-t2v";
 
 const REPLICATE_API = "https://api.replicate.com/v1";
+
+// ===== AJOUT FAL - Ne touche pas au reste =====
+const FAL_API = "https://queue.fal.run";
+function falKey() {
+    return process.env.FAL_KEY || process.env.FAL_API_KEY || process.env.FAL_TOKEN || "";
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function startFal(modelPath, input) {
+    const key = falKey();
+    if (!key) throw new Error("FAL_KEY manquante dans Vercel");
+    const response = await fetch(`${FAL_API}/${modelPath}`, {
+        method: "POST",
+        headers: { "Authorization": `Key ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(20000)
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.request_id) {
+        throw new Error(`fal ${modelPath} : ${response.status} ${String(data?.detail || data?.message || "").slice(0, 120)}`);
+    }
+    return { status: "processing", jobId: data.request_id, falModel: modelPath };
+}
+
+async function checkFal(modelPath, requestId) {
+    const key = falKey();
+    if (!key) throw new Error("FAL_KEY manquante");
+    const response = await fetch(`${FAL_API}/${modelPath}/requests/${encodeURIComponent(requestId)}/status`, {
+        headers: { "Authorization": `Key ${key}` },
+        signal: AbortSignal.timeout(15000)
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw new Error(`fal statut : ${response.status}`);
+    if (data.status === "COMPLETED") {
+        const res2 = await fetch(`${FAL_API}/${modelPath}/requests/${encodeURIComponent(requestId)}`, {
+            headers: { "Authorization": `Key ${key}` },
+            signal: AbortSignal.timeout(15000)
+        });
+        const full = await res2.json().catch(() => null);
+        const video = full?.video?.url || full?.video_url || (Array.isArray(full?.videos) ? full.videos[0]?.url : null) || full?.output?.[0] || null;
+        if (!video) return { status: "failed" };
+        return { status: "succeeded", videoUrl: video };
+    }
+    if (data.status === "FAILED" || data.status === "CANCELLED") return { status: "failed" };
+    return { status: "processing" };
+}
+// ===== FIN AJOUT FAL =====
 
 const VIDEO_MODELS = {
     "pollinations-seedance": {
@@ -86,7 +137,56 @@ const VIDEO_MODELS = {
             duration,
             aspect_ratio: "9:16"
         })
+    },
+
+    // ===== 5 NOUVEAUX MODÈLES FAL - FALLBACK INVISIBLE =====
+    // Même prompt, même durée, même format vertical. L'utilisateur ne voit rien.
+    "fal-wan-2-2": {
+        cost: "FAL-GRATUIT",
+        mode: "async",
+        start: (prompt, duration) => startFal("fal-ai/wan/v2.2-a14b/text-to-video", {
+            prompt,
+            duration: Math.min(Math.max(duration || 5, 5), 10),
+            aspect_ratio: "9:16"
+        })
+    },
+    "fal-ltx-2-5": {
+        cost: "FAL-GRATUIT",
+        mode: "async",
+        start: (prompt, duration) => startFal("fal-ai/ltx-2.5/text-to-video", {
+            prompt,
+            duration_seconds: Math.min(Math.max(duration || 5, 4), 10),
+            aspect_ratio: "9:16"
+        })
+    },
+    "fal-minimax-hailuo": {
+        cost: "FAL-GRATUIT",
+        mode: "async",
+        start: (prompt, duration) => startFal("fal-ai/minimax/hailuo-02/text-to-video", {
+            prompt,
+            duration: "6",
+            aspect_ratio: "9:16"
+        })
+    },
+    "fal-cogvideox": {
+        cost: "FAL-GRATUIT",
+        mode: "async",
+        start: (prompt, duration) => startFal("fal-ai/cogvideox-5b/text-to-video", {
+            prompt,
+            duration: Math.min(Math.max(duration || 5, 5), 10),
+            aspect_ratio: "9:16"
+        })
+    },
+    "fal-hunyuan-video": {
+        cost: "FAL-GRATUIT",
+        mode: "async",
+        start: (prompt, duration) => startFal("fal-ai/hunyuan-video/text-to-video", {
+            prompt,
+            duration: Math.min(Math.max(duration || 5, 5), 10),
+            aspect_ratio: "9:16"
+        })
     }
+    // ===== FIN 5 NOUVEAUX =====
 };
 
 async function startReplicate(slug, input) {
@@ -153,9 +253,14 @@ async function checkReplicate(jobId) {
 
 /* =====================================================
    3. L'IA CHOISIT LE MODÈLE
+   AJOUT : on garde ton ordre d'origine en premier,
+   puis on ajoute les 5 fal à la fin comme secours.
+   L'utilisateur ne voit jamais le changement.
 ===================================================== */
 function aiChooseModel(prompt) {
     const p = prompt.toLowerCase();
+
+    const falFallback = ["fal-wan-2-2", "fal-ltx-2-5", "fal-minimax-hailuo", "fal-cogvideox", "fal-hunyuan-video"];
 
     if (
         p.includes("danse") || p.includes("dance") ||
@@ -163,14 +268,14 @@ function aiChooseModel(prompt) {
         p.includes("chante") || p.includes("sing") ||
         p.length > 100
     ) {
-        return ["replicate-wan", "replicate-minimax", "pollinations-seedance"];
+        return ["replicate-wan", "replicate-minimax", "pollinations-seedance", ...falFallback];
     }
 
-    return ["pollinations-seedance", "replicate-minimax", "replicate-wan"];
+    return ["pollinations-seedance", "replicate-minimax", "replicate-wan", ...falFallback];
 }
 
 /* =====================================================
-   4. SUPABASE (REST)
+   4. SUPABASE (REST) - INCHANGÉ
 ===================================================== */
 function supabaseConfig() {
     const url = process.env.SUPABASE_URL;
@@ -277,7 +382,7 @@ async function countVideosToday(userId) {
 }
 
 /* =====================================================
-   5. ACTIONS
+   5. ACTIONS - INCHANGÉ SAUF : pause 2s entre essais + support fal dans status
 ===================================================== */
 const SAFE_ID = /^[0-9a-zA-Z_-]{1,80}$/;
 
@@ -358,10 +463,15 @@ async function handleStart(user, body, res) {
         try {
             started = await VIDEO_MODELS[name].start(finalPrompt, plan.duration);
             providerUsed = name;
+            // AJOUT : on garde le falModel pour le suivi dans handleStatus
+            if (started?.falModel) started.falModel = started.falModel;
+            console.log(`[VIDEO] ✅ ${name} a réussi, on s'arrête là`);
             break;
         } catch (error) {
             lastError = error;
-            console.error(`[VIDEO] ${name} a échoué :`, error.message);
+            console.error(`[VIDEO] ${name} a échoué, on passe au suivant :`, error.message);
+            // AJOUT : petite pause 2s pour éviter le 429 Replicate / fal
+            await sleep(2000);
         }
     }
 
@@ -402,6 +512,7 @@ async function handleStart(user, body, res) {
         status: started.status,
         videoUrl: started.videoUrl || null,
         jobId: started.jobId || null,
+        falModel: started.falModel || null,
         rowId: rowId ?? null,
         provider: providerUsed,
         plan: planName,
@@ -416,12 +527,27 @@ async function handleStatus(user, body, res) {
 
     if (
         typeof jobId !== "string" || !SAFE_ID.test(jobId) ||
-        typeof provider !== "string" || !provider.startsWith("replicate-")
+        typeof provider !== "string" || !(provider.startsWith("replicate-") || provider.startsWith("fal-"))
     ) {
         return res.status(400).json({ success: false, error: "Suivi invalide." });
     }
 
-    const result = await checkReplicate(jobId);
+    // AJOUT : si c'est un job fal, on utilise checkFal, sinon checkReplicate comme avant
+    let result;
+    if (provider.startsWith("fal-")) {
+        const falModelMap = {
+            "fal-wan-2-2": "fal-ai/wan/v2.2-a14b/text-to-video",
+            "fal-ltx-2-5": "fal-ai/ltx-2.5/text-to-video",
+            "fal-minimax-hailuo": "fal-ai/minimax/hailuo-02/text-to-video",
+            "fal-cogvideox": "fal-ai/cogvideox-5b/text-to-video",
+            "fal-hunyuan-video": "fal-ai/hunyuan-video/text-to-video"
+        };
+        const falModel = body.falModel || falModelMap[provider];
+        if (!falModel) return res.status(400).json({ success: false, error: "Modèle fal inconnu." });
+        result = await checkFal(falModel, jobId);
+    } else {
+        result = await checkReplicate(jobId);
+    }
 
     const rowFilter =
         rowId !== undefined && rowId !== null && SAFE_ID.test(String(rowId))
@@ -451,7 +577,7 @@ async function handleStatus(user, body, res) {
 }
 
 /* =====================================================
-   6. HANDLER
+   6. HANDLER - INCHANGÉ
 ===================================================== */
 export default async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
