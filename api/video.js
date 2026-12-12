@@ -68,38 +68,39 @@ const VIDEO_MODELS = {
   "fal-wan-2-2": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/wan/v2.2/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
   "fal-ltx-2": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/ltx-2-19b/text-to-video", { prompt, duration_seconds: 5, aspect_ratio: "9:16" }) },
   "fal-minimax-hailuo": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/minimax/hailuo-02/text-to-video", { prompt, duration: "6", aspect_ratio: "9:16" }) },
-  "fal-cogvideox": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/cogvideox-5b/text-to-video", { prompt, duration: 5, aspect_ratio: "9:16" }) },
+  "fal-cogvideox": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/wan-2.1/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
   "fal-kling-2-1": { cost: "FAL", mode: "async", start: (prompt, duration) => startFal("fal-ai/kling-video/v2.1/standard/text-to-video", { prompt, duration: "5", aspect_ratio: "9:16" }) },
   "hf-wan-gratuit": {
     cost: "GRATUIT", mode: "sync",
     async start(prompt, duration){
       const token = process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || process.env.HF_API_KEY || "";
-      if(!token) throw new Error("HF_TOKEN manquante dans Vercel");
-      const models = ["Wan-AI/Wan2.1-T2V-1.3B", "Wan-AI/Wan2.2-T2V-A14B", "Lightricks/LTX-Video"];
-      let lastErr = null;
-      for(const m of models){
-        try{
-          const response = await fetch(`https://router.huggingface.co/hf-inference/models/${m}`, {
-            method: "POST",
-            headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ inputs: prompt, parameters: { num_frames: 81 } }),
-            signal: AbortSignal.timeout(90000)
-          });
-          const type = String(response.headers.get("content-type")||"").toLowerCase();
-          if(!response.ok){
-            const txt = await response.text().catch(()=> "");
-            throw new Error(`HF ${m} ${response.status} ${txt.slice(0,200)}`);
-          }
-          if(!type.includes("video")){
-            const txt = await response.text().catch(()=> "");
-            throw new Error(`HF ${m} pas une video ${type} ${txt.slice(0,200)}`);
-          }
-          const buf = Buffer.from(await response.arrayBuffer());
-          if(buf.length < 50000) throw new Error(`HF ${m} video trop petite`);
-          return { status: "succeeded", videoUrl: `data:video/mp4;base64,${buf.toString("base64")}` };
-        }catch(e){ lastErr = e; console.error(`[VIDEO] HF ${m} ECHEC:`, e.message); }
+      const space = "Wan-AI/Wan2.1-T2V-1.3B";
+      const base = `https://huggingface.co/spaces/${space}`;
+      const session = `aither-${Date.now()}-${Math.floor(Math.random()*1000)}`;
+      const join = await fetch(`${base}/gradio_api/queue/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { "Authorization": `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ data: [prompt, 5, 9, 16, 42, 1], fn_index: 0, session_hash: session }),
+        signal: AbortSignal.timeout(30000)
+      });
+      if(!join.ok) throw new Error(`HF Space join ${join.status} ${(await join.text().catch(()=> "")).slice(0,200)}`);
+      const { event_id } = await join.json();
+      for(let i=0;i<18;i++){
+        await sleep(5000);
+        const stream = await fetch(`${base}/gradio_api/queue/data?session_hash=${session}&event_id=${event_id}`, {
+          headers: token ? { "Authorization": `Bearer ${token}` } : {},
+          signal: AbortSignal.timeout(15000)
+        });
+        const txt = await stream.text().catch(()=> "");
+        if(txt.includes(".mp4")){
+          const m = txt.match(/https:\/\/[^"\\]+\.mp4/);
+          if(m) return { status: "succeeded", videoUrl: m[0] };
+          const m2 = txt.match(/\/file\/[^"\\]+/);
+          if(m2) return { status: "succeeded", videoUrl: `${base}${m2[0]}` };
+        }
+        if(txt.toLowerCase().includes("error")) throw new Error(`HF Space erreur ${txt.slice(0,200)}`);
       }
-      throw lastErr || new Error("HF a echoue");
+      throw new Error("HF Space timeout 90s, reessaie - le Space dort peut-etre, va sur huggingface.co/spaces/Wan-AI/Wan2.1-T2V-1.3B pour le reveiller");
     }
   }
 };
@@ -134,7 +135,7 @@ async function aiChooseModel(prompt){
       method: "POST",
       headers: { "Authorization": `Bearer ${groqKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
+        model: "llama-3.1-8b-instant",
         messages: [{ role: "user", content: `Tu es le routeur video de NEXORA. Prompt utilisateur: "${prompt.replace(/"/g,'')}". Modeles dispo: ${ALL_MODELS.join(", ")}. Classe-les du meilleur au pire pour ce prompt. Reponds UNIQUEMENT {"order":["...","..."]}` }],
         temperature: 0, max_tokens: 200
       }),
@@ -237,7 +238,7 @@ async function handleStatus(user, body, res){
   if(typeof jobId !== "string" || !SAFE_ID.test(jobId) || typeof provider !== "string" || !(provider.startsWith("replicate-") || provider.startsWith("fal-"))) return res.status(400).json({ success: false, error: "Suivi invalide." });
   let result;
   if(provider.startsWith("fal-")){
-    const falModelMap = { "fal-wan-2-2": "fal-ai/wan/v2.2/text-to-video", "fal-ltx-2": "fal-ai/ltx-2-19b/text-to-video", "fal-minimax-hailuo": "fal-ai/minimax/hailuo-02/text-to-video", "fal-cogvideox": "fal-ai/cogvideox-5b/text-to-video", "fal-kling-2-1": "fal-ai/kling-video/v2.1/standard/text-to-video" };
+    const falModelMap = { "fal-wan-2-2": "fal-ai/wan/v2.2/text-to-video", "fal-ltx-2": "fal-ai/ltx-2-19b/text-to-video", "fal-minimax-hailuo": "fal-ai/minimax/hailuo-02/text-to-video", "fal-cogvideox": "fal-ai/wan-2.1/text-to-video", "fal-kling-2-1": "fal-ai/kling-video/v2.1/standard/text-to-video" };
     const falModel = body.falModel || falModelMap[provider];
     if(!falModel) return res.status(400).json({ success: false, error: "Modele fal inconnu." });
     result = await checkFal(falModel, jobId);
