@@ -364,6 +364,10 @@
             throw new Error("Session invalide. Veuillez vous reconnecter.");
         }
 
+        if (data && typeof data.plan === "string") {
+            window.AITHER.ModelSelector?.setUserPlan?.(data.plan);
+        }
+
         if (response.status === 429) {
             throw new Error(
                 data.error ||
