@@ -1,21 +1,19 @@
 /* =====================================================
-   AITHER — NEXORA ONE / NEXORA OMNI V1
+   AITHER — NEXORA ONE / OMNI V1 / OMNI V1.lite / NEXORA ONE+
    Application Engine
-   Version 1.9.3
+   Version 2.1.0
 
    Supabase Authentication
-   Multi-Model Integration
+   Multi-Model Integration (ONE, ONE+, OMNI, OMNI Lite)
    Dynamic Model Welcome
    Supabase Storage Attachments
    Gemini Web Search Integration
    Nano Banana Image Generation
    Generated Image Rendering
+   Generated Video Rendering (OMNI V1.lite)
    Source Rendering
    Settings & Subscription Integration
    UI Compatibility & Request Protection
-   Home Screen On Launch & Per-Conversation Replies (1.9.1)
-   FIX 1.9.2 — auto-image from chat response is now rendered
-   FIX 1.9.3 — PayPal redirect handling + Plan fetch from API
 ===================================================== */
 
 "use strict";
@@ -33,7 +31,8 @@ const AITHER = window.AITHER = Object.assign(
         selectedModel: "nexora-one",
 
         api: {
-            chat: "/api/chat"
+            chat: "/api/chat",
+            video: "/api/video" 
         },
 
         storage: {
@@ -267,7 +266,6 @@ function checkPaymentStatus() {
         showToast("✅ Paiement réussi ! Synchronisation de votre compte...");
         window.history.replaceState({}, document.title, "/");
         
-        // On attend 5 secondes que le Webhook fasse son travail
         setTimeout(() => {
             if (window.AITHER?.Subscription?.refresh) {
                 window.AITHER.Subscription.refresh().then(() => {
@@ -280,7 +278,7 @@ function checkPaymentStatus() {
                     showToast("Plan mis à jour !");
                 });
             }
-        }, 5000); // <-- 5 secondes
+        }, 5000);
         
     } else if (paymentStatus === 'cancel') {
         showToast("❌ Paiement annulé. Aucun montant n'a été débité.");
@@ -314,7 +312,9 @@ function getSelectedModelId() {
 
     if (
         selected !== "nexora-one" &&
-        selected !== "nexora-omni"
+        selected !== "nexora-one-plus" &&
+        selected !== "nexora-omni" &&
+        selected !== "nexora-omni-lite"
     ) {
         try {
             selected = localStorage.getItem("aither_selected_model");
@@ -325,14 +325,18 @@ function getSelectedModelId() {
 
     if (
         selected !== "nexora-one" &&
-        selected !== "nexora-omni"
+        selected !== "nexora-one-plus" &&
+        selected !== "nexora-omni" &&
+        selected !== "nexora-omni-lite"
     ) {
         selected = AITHER.selectedModel;
     }
 
     if (
         selected !== "nexora-one" &&
-        selected !== "nexora-omni"
+        selected !== "nexora-one-plus" &&
+        selected !== "nexora-omni" &&
+        selected !== "nexora-omni-lite"
     ) {
         selected = "nexora-one";
     }
@@ -344,9 +348,10 @@ function getSelectedModelId() {
 
 
 function getModelName(modelId) {
-    return modelId === "nexora-omni"
-        ? "NEXORA OMNI V1"
-        : "NEXORA ONE";
+    if (modelId === "nexora-omni") return "NEXORA OMNI V1";
+    if (modelId === "nexora-omni-lite") return "OMNI V1.lite";
+    if (modelId === "nexora-one-plus") return "NEXORA ONE+"; // NOUVEAU
+    return "NEXORA ONE";
 }
 
 
@@ -359,9 +364,20 @@ function isOmniSelected() {
     return getSelectedModelId() === "nexora-omni";
 }
 
+function isLiteSelected() {
+    return getSelectedModelId() === "nexora-omni-lite";
+}
+
+function isOnePlusSelected() {
+    return getSelectedModelId() === "nexora-one-plus";
+}
+
 
 function syncModelCapabilities() {
-    const omni = isOmniSelected();
+    const modelId = getSelectedModelId();
+    const omni = modelId === "nexora-omni";
+    const lite = modelId === "nexora-omni-lite";
+    const onePlus = modelId === "nexora-one-plus";
 
     if (!omni && AITHER.webSearchEnabled) {
         AITHER.webSearchEnabled = false;
@@ -381,11 +397,12 @@ function syncModelCapabilities() {
     }
 
     if (DOM.attachmentButton) {
-        DOM.attachmentButton.disabled = !omni;
+        // ONE+ peut recevoir des fichiers (code, pdf), tout comme OMNI V1
+        DOM.attachmentButton.disabled = !omni && !onePlus;
 
-        DOM.attachmentButton.title = omni
+        DOM.attachmentButton.title = (omni || onePlus)
             ? "Ajouter des fichiers"
-            : "Les pièces jointes sont disponibles avec NEXORA OMNI V1";
+            : "Les pièces jointes sont disponibles avec NEXORA OMNI V1 et NEXORA ONE+";
     }
 
     updateSendButton();
@@ -393,7 +410,7 @@ function syncModelCapabilities() {
 
 
 /* =====================================================
-   5. IMAGE GENERATION DETECTION (locale, multilingue)
+   5. IMAGE GENERATION DETECTION & VIDEO DETECTION
 ===================================================== */
 
 function isImageGenerationRequest(prompt) {
@@ -420,6 +437,12 @@ function isImageGenerationRequest(prompt) {
         creationAction.test(text) &&
         visualSubject.test(text)
     );
+}
+
+function isVideoGenerationRequest(prompt) {
+    const text = String(prompt || "").toLowerCase();
+    if (!text) return false;
+    return /\b(vidéo|video|animation|anime|animé|clip|movie|film|vid)\b/i.test(text);
 }
 
 
@@ -757,7 +780,9 @@ async function requestWelcomeContent(modelId, forceRefresh = false) {
 
     if (
         modelId !== "nexora-one" &&
-        modelId !== "nexora-omni"
+        modelId !== "nexora-one-plus" &&
+        modelId !== "nexora-omni" &&
+        modelId !== "nexora-omni-lite"
     ) {
         return null;
     }
@@ -1119,7 +1144,7 @@ function renderMessageAttachments(wrapper, attachments) {
 
 
 /* =====================================================
-   15. GENERATED IMAGE RENDERING
+   15. GENERATED IMAGE & VIDEO RENDERING
 ===================================================== */
 
 function renderGeneratedImage(wrapper, imageData) {
@@ -1155,7 +1180,6 @@ function renderGeneratedImage(wrapper, imageData) {
         showToast("Impossible d'afficher l'image générée.");
     });
 
-    // Clic : ouvre l'image en grand
     image.addEventListener("click", () => {
         const viewer = window.open("", "_blank");
         if (!viewer) return;
@@ -1172,6 +1196,34 @@ function renderGeneratedImage(wrapper, imageData) {
     });
 
     container.appendChild(image);
+    wrapper.appendChild(container);
+}
+
+function renderGeneratedVideo(wrapper, videoUrl) {
+    if (!videoUrl || typeof videoUrl !== "string") return;
+
+    const container = document.createElement("div");
+    container.className = "message-generated-video";
+
+    const video = document.createElement("video");
+    video.src = videoUrl;
+    video.controls = true;
+    video.autoplay = true;
+    video.loop = true;
+    video.style.display = "block";
+    video.style.width = "100%";
+    video.style.maxWidth = "640px";
+    video.style.height = "auto";
+    video.style.borderRadius = "14px";
+    video.style.marginTop = "12px";
+    video.style.backgroundColor = "#000";
+
+    video.addEventListener("error", () => {
+        container.remove();
+        showToast("Impossible de lire la vidéo générée.");
+    });
+
+    container.appendChild(video);
     wrapper.appendChild(container);
 }
 
@@ -1275,13 +1327,11 @@ function renderMessage(message, animate = true) {
             getModelName(message.modelId || "nexora-one")
         );
 
-    const avatar = isUser
-        ? "U"
-        : (
-            message.modelId === "nexora-omni"
-                ? "O"
-                : "N"
-        );
+    let avatar = "N";
+    if (isUser) avatar = "U";
+    else if (message.modelId === "nexora-omni") avatar = "O";
+    else if (message.modelId === "nexora-omni-lite") avatar = "L";
+    else if (message.modelId === "nexora-one-plus") avatar = "+"; // NOUVEAU
 
     header.innerHTML = `
         <div class="message-avatar">${avatar}</div>
@@ -1300,6 +1350,10 @@ function renderMessage(message, animate = true) {
     } else {
         if (message.imageDataUrl) {
             renderGeneratedImage(wrapper, message.imageDataUrl);
+        }
+        
+        if (message.videoUrl) {
+            renderGeneratedVideo(wrapper, message.videoUrl);
         }
 
         renderMessageSources(wrapper, message.sources);
@@ -1399,6 +1453,13 @@ function addMessageTo(
         message.imageDataUrl = options.imageDataUrl;
     }
 
+    if (
+        role === "assistant" &&
+        typeof options.videoUrl === "string"
+    ) {
+        message.videoUrl = options.videoUrl;
+    }
+
     conversation.messages.push(message);
     conversation.updatedAt = Date.now();
 
@@ -1480,7 +1541,7 @@ function updateSendButton() {
     const hasAttachments = AITHER.attachments.length > 0;
 
     const canSendAttachments =
-        isOmniSelected() && hasAttachments;
+        (isOmniSelected() || isOnePlusSelected()) && hasAttachments;
 
     const canSend = hasText || canSendAttachments;
 
@@ -1501,7 +1562,9 @@ window.addEventListener("aither:model-change", event => {
 
     if (
         modelId !== "nexora-one" &&
-        modelId !== "nexora-omni"
+        modelId !== "nexora-one-plus" &&
+        modelId !== "nexora-omni" &&
+        modelId !== "nexora-omni-lite"
     ) {
         return;
     }
@@ -1513,9 +1576,13 @@ window.addEventListener("aither:model-change", event => {
 
     syncModelCapabilities();
 
-    if (modelId === "nexora-one" && AITHER.attachments.length > 0) {
+    if (
+        (modelId === "nexora-one" || modelId === "nexora-one-plus") && 
+        AITHER.attachments.length > 0 && 
+        modelId === "nexora-one"
+    ) {
         showToast(
-            "Les fichiers sélectionnés nécessitent NEXORA OMNI V1."
+            "Les fichiers sélectionnés nécessitent NEXORA OMNI V1 ou NEXORA ONE+."
         );
     }
 
@@ -1548,10 +1615,15 @@ function validateAttachment(file) {
     "audio/mp4",
     "audio/mpeg",
     "audio/wav",
-    "audio/ogg"
+    "audio/ogg",
+    "text/javascript", // NOUVEAU : pour ONE+ (fichiers .js)
+    "application/javascript",
+    "application/json",
+    "text/html",
+    "text/css"
   ];
   
-  if (!allowedTypes.includes(mimeType)) {
+  if (!allowedTypes.includes(mimeType) && !mimeType.startsWith("text/")) {
     throw new Error(
       "Format non pris en charge : " +
       (mimeType || "type MIME inconnu") +
@@ -1578,9 +1650,9 @@ async function uploadAttachments(files, conversationId) {
         throw new Error("Utilisateur non authentifié.");
     }
 
-    if (!isOmniSelected()) {
+    if (!isOmniSelected() && !isOnePlusSelected()) {
         throw new Error(
-            "Les pièces jointes sont réservées à NEXORA OMNI V1."
+            "Les pièces jointes sont réservées à NEXORA OMNI V1 et NEXORA ONE+."
         );
     }
 
@@ -1690,6 +1762,7 @@ async function requestAIResponse(
     }));
 
     const isOmni = modelId === "nexora-omni";
+    const isOnePlus = modelId === "nexora-one-plus";
 
     const response = await fetch(AITHER.api.chat, {
         method: "POST",
@@ -1703,7 +1776,7 @@ async function requestAIResponse(
             modelId,
             messages,
 
-            attachments: isOmni
+            attachments: (isOmni || isOnePlus)
                 ? uploadedAttachments
                 : [],
 
@@ -1758,10 +1831,6 @@ async function requestAIResponse(
             "Le serveur n'a pas renvoyé de réponse IA."
         );
     }
-
-    /* =====================================================
-       FIX 1.9.2 — IMAGE AUTO-GÉNÉRÉE PAR LE BACKEND
-    ===================================================== */
 
     const image = data.image || {};
     let imageDataUrl = null;
@@ -1902,6 +1971,94 @@ async function requestAIImage(
     };
 }
 
+/* =====================================================
+   24B. OMNI V1.LITE VIDEO GENERATION REQUEST
+===================================================== */
+
+async function requestAIVideo(conversation, prompt) {
+    const accessToken = await getAuthenticatedAccessToken();
+    
+    const response = await fetch(AITHER.api.video, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + accessToken
+        },
+        credentials: "same-origin",
+        body: JSON.stringify({
+            action: "start",
+            prompt: prompt
+        })
+    });
+
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error("Le serveur a renvoyé une réponse vidéo invalide.");
+    }
+
+    if (!response.ok || data.success === false) {
+        throw new Error(data.error || "Impossible de lancer la génération vidéo.");
+    }
+
+    if (data.status === "succeeded" && data.videoUrl) {
+        return { videoUrl: data.videoUrl, text: data.captionAbove || "Voici ta vidéo générée 🎬" };
+    }
+
+    if (data.jobId && (data.provider?.startsWith("fal-") || data.provider?.startsWith("replicate-"))) {
+        return await pollVideoStatus(conversation, data);
+    }
+
+    throw new Error("Statut de génération vidéo inconnu.");
+}
+
+async function pollVideoStatus(conversation, initialData) {
+    let attempts = 0;
+    const maxAttempts = 30; 
+    
+    while (attempts < maxAttempts) {
+        await new Promise(r => setTimeout(r, 5000));
+        attempts++;
+
+        if (DOM.typingModelName) {
+            DOM.typingModelName.textContent = `OMNI V1.lite (Vidéo: ${attempts * 5}s)...`;
+        }
+
+        try {
+            const accessToken = await getAuthenticatedAccessToken();
+            const res = await fetch(AITHER.api.video, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + accessToken
+                },
+                body: JSON.stringify({
+                    action: "status",
+                    jobId: initialData.jobId,
+                    rowId: initialData.rowId,
+                    provider: initialData.provider,
+                    falModel: initialData.falModel
+                })
+            });
+
+            const data = await res.json();
+
+            if (data.status === "succeeded" && data.videoUrl) {
+                return { videoUrl: data.videoUrl, text: data.captionAbove || "Voici ta vidéo générée 🎬" };
+            }
+
+            if (data.status === "failed") {
+                throw new Error("La génération de la vidéo a échoué sur le serveur.");
+            }
+        } catch (e) {
+            console.error("[VIDEO POLLING]", e);
+        }
+    }
+    
+    throw new Error("La génération de la vidéo a pris trop de temps. Réessaie plus tard.");
+}
+
 
 /* =====================================================
    25. SEND MESSAGE
@@ -1951,10 +2108,11 @@ async function sendMessage() {
 
     if (
         selectedFiles.length > 0 &&
-        selectedModelId !== "nexora-omni"
+        selectedModelId !== "nexora-omni" &&
+        selectedModelId !== "nexora-one-plus"
     ) {
         showToast(
-            "Les pièces jointes sont disponibles uniquement avec NEXORA OMNI V1."
+            "Les pièces jointes sont disponibles uniquement avec NEXORA OMNI V1 et NEXORA ONE+."
         );
         return;
     }
@@ -1964,15 +2122,19 @@ async function sendMessage() {
         return;
     }
 
-    const imageGenerationRequested =
-        isImageGenerationRequest(text);
+    const imageGenerationRequested = isImageGenerationRequest(text);
+    const videoGenerationRequested = isVideoGenerationRequest(text);
 
-    if (
-        imageGenerationRequested &&
-        selectedModelId !== "nexora-omni"
-    ) {
+    if (imageGenerationRequested && selectedModelId !== "nexora-omni") {
         showToast(
             "La génération d'images nécessite NEXORA OMNI V1. Sélectionnez ce modèle pour continuer."
+        );
+        return;
+    }
+
+    if (videoGenerationRequested && selectedModelId !== "nexora-omni-lite") {
+        showToast(
+            "La génération de vidéos nécessite OMNI V1.lite. Sélectionnez ce modèle pour continuer."
         );
         return;
     }
@@ -2026,10 +2188,34 @@ async function sendMessage() {
         consumeSentAttachments(selectedFiles);
 
         /* =====================================================
-           BRANCHE A — Détection LOCALE réussie → route image explicite
+           BRANCHE A — Détection VIDÉO réussie
         ===================================================== */
 
-        if (imageGenerationRequested) {
+        if (videoGenerationRequested) {
+            showToast("OMNI V1.lite prépare votre vidéo (cela peut prendre 1 à 2 minutes)...");
+
+            const videoResult = await requestAIVideo(
+                conversation,
+                text
+            );
+
+            if (!getConversationById(conversation.id)) return;
+
+            addMessageTo(
+                conversation,
+                "assistant",
+                videoResult.text || "Voici ta vidéo générée 🎬",
+                "nexora-omni-lite",
+                {
+                    videoUrl: videoResult.videoUrl
+                }
+            );
+
+        }
+        /* =====================================================
+           BRANCHE B — Détection IMAGE réussie
+        ===================================================== */
+        else if (imageGenerationRequested) {
             showToast("NEXORA OMNI prépare votre image...");
 
             const imageResult = await requestAIImage(
@@ -2054,7 +2240,7 @@ async function sendMessage() {
         } else {
 
             /* =====================================================
-               BRANCHE B — Chat normal
+               BRANCHE C — Chat normal (inclut NEXORA ONE et NEXORA ONE+)
             ===================================================== */
 
             const result = await requestAIResponse(
@@ -2201,13 +2387,14 @@ function initializeAttachments() {
         ".ppt",
         ".pptx",
         "audio/*",
-        "video/*"
+        "video/*",
+        ".js", ".ts", ".py", ".java", ".html", ".css", ".sql" // Pour ONE+
     ].join(",");
 
     DOM.attachmentButton.addEventListener("click", () => {
-        if (!isOmniSelected()) {
+        if (!isOmniSelected() && !isOnePlusSelected()) {
             showToast(
-                "Les pièces jointes nécessitent NEXORA OMNI V1."
+                "Les pièces jointes nécessitent NEXORA OMNI V1 ou NEXORA ONE+."
             );
             return;
         }
@@ -2218,9 +2405,9 @@ function initializeAttachments() {
     DOM.fileInput.addEventListener("change", event => {
         const files = Array.from(event.target.files || []);
 
-        if (!isOmniSelected()) {
+        if (!isOmniSelected() && !isOnePlusSelected()) {
             showToast(
-                "Les pièces jointes nécessitent NEXORA OMNI V1."
+                "Les pièces jointes nécessitent NEXORA OMNI V1 ou NEXORA ONE+."
             );
 
             DOM.fileInput.value = "";
@@ -2836,40 +3023,56 @@ async function loadAuthenticatedProfile(user) {
 
     AITHER.profile = data || {
         id: user.id,
-
         display_name:
             user.user_metadata?.display_name ||
             user.email?.split("@")[0] ||
             "Utilisateur",
-
         email: user.email || "",
         avatar_url: null,
         plan: "FREE"
     };
 
-    /* =====================================================
-       FIX 1.9.3 - RÉCUPÉRATION DU VRAI PLAN (VIA API)
-       ===================================================== */
+    AITHER.profile.plan = "FREE";
+
     try {
-        const { data: sessionData } = await client.auth.getSession();
+        const { data: sessionData } =
+            await client.auth.getSession();
+
         if (sessionData?.session?.access_token) {
             const res = await fetch("/api/subscription", {
-                headers: { "Authorization": `Bearer ${sessionData.session.access_token}` }
+                method: "GET",
+                headers: {
+                    "Authorization":
+                        `Bearer ${sessionData.session.access_token}`
+                },
+                credentials: "same-origin"
             });
+
             if (res.ok) {
                 const planData = await res.json();
-                if (planData.success) {
-                    AITHER.profile.plan = planData.plan;
+
+                if (
+                    planData.success === true &&
+                    ["FREE", "PRO", "ULTRA"].includes(
+                        String(planData.plan || "").toUpperCase()
+                    )
+                ) {
+                    AITHER.profile.plan =
+                        String(planData.plan).toUpperCase();
                 }
             }
         }
-    } catch (e) {
-        console.error("[AITHER PLAN FETCH]", e);
+    } catch (error) {
+        console.error("[AITHER PLAN FETCH]", error);
+        AITHER.profile.plan = "FREE";
     }
+
+    AITHER.ModelSelector?.setUserPlan?.(
+        AITHER.profile.plan || "FREE"
+    );
 
     return AITHER.profile;
 }
-
 
 /* =====================================================
    41. START APPLICATION FOR USER
@@ -2940,7 +3143,6 @@ async function startAppForSession(session) {
 async function initializeAITHER() {
     console.log("AITHER: waiting for authentication...");
 
-    // FIX 1.9.3: Vérifie si on revient de PayPal
     checkPaymentStatus();
 
     const client = getSupabaseClient();
