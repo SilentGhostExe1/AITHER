@@ -1,6 +1,6 @@
 /* =====================================================
    AITHER — SETTINGS
-   Version 2.4.2
+   Version 2.4.3
 
    Account Management
    Preferences
@@ -148,7 +148,7 @@ window.AITHER.Settings = (() => {
     }
 
     /* =====================================================
-       MODEL
+       MODEL (MIS À JOUR AVEC NEXORA ONE+ ET OMNI V1.LITE)
        ===================================================== */
 
     function getAssistantName() {
@@ -157,9 +157,11 @@ window.AITHER.Settings = (() => {
             localStorage.getItem("aither_selected_model") ||
             "nexora-one";
 
-        return modelId === "nexora-omni"
-            ? "NEXORA OMNI V1"
-            : "NEXORA ONE";
+        if (modelId === "nexora-omni") return "NEXORA OMNI V1";
+        if (modelId === "nexora-omni-lite") return "OMNI V1.lite";
+        if (modelId === "nexora-one-plus") return "NEXORA ONE+";
+        
+        return "NEXORA ONE";
     }
 
     /* =====================================================
@@ -1696,7 +1698,6 @@ window.AITHER.Settings = (() => {
                 document.baseURI
             );
 
-            // Autorise uniquement les pages hébergées sur le même domaine.
             if (destination.origin !== window.location.origin) {
                 notify("Adresse de page non autorisée.", "error");
                 return false;
