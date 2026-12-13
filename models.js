@@ -1,8 +1,7 @@
+
 /* ==========================================
    AITHER — OFFICIAL MODEL SELECTOR
-   NEXORA ONE + NEXORA ONE+ + NEXORA OMNI V1 + NEXORA OMNI V1.LITE
-   Responsive Frontend Model Management
-   Version 1.3.0
+   Version 1.4.0 — Plan Access Control
 ========================================== */
 
 (function () {
@@ -11,10 +10,24 @@
   const API_URL = "/api/models";
   const STORAGE_KEY = "aither_selected_model";
 
+  const PLAN_RANK = { FREE: 0, PRO: 1, ULTRA: 2 };
+  let currentPlan = "FREE";
+  let catalogueModels = [];
+
+  function normalizePlan(plan) {
+    const value = String(plan || "FREE").trim().toUpperCase();
+    return Object.prototype.hasOwnProperty.call(PLAN_RANK, value)
+      ? value
+      : "FREE";
+  }
+
+  function canUseModel(model) {
+    const required = normalizePlan(model?.minPlan || "FREE");
+    return PLAN_RANK[currentPlan] >= PLAN_RANK[required];
+  }
+
   const AITHER = window.AITHER || (window.AITHER = {});
 
-  /* Catalogue officiel et capacités de chaque modèle.
-     L'application lit AITHER.ModelInfo pour savoir ce que chaque modèle sait faire. */
   const OFFICIAL_MODELS = {
     "nexora-one": {
       id: "nexora-one",
@@ -74,37 +87,20 @@
   let selector = null;
   let menu = null;
   let list = null;
-  let isLoading = false;
   let loadPromise = null;
 
-  /* ==========================================
-     OFFICIAL MODEL INFORMATION
-  ========================================== */
-
   function normalizeModel(model) {
-    if (!model || typeof model.id !== "string") {
-      return null;
-    }
+    if (!model || typeof model.id !== "string") return null;
 
     const official = OFFICIAL_MODELS[model.id];
+    if (!official) return null;
 
-    if (!official) {
-      return null;
-    }
-
-    return {
-      ...model,
-      ...official
-    };
+    return { ...model, ...official };
   }
 
   function getModelName(modelId) {
     return OFFICIAL_MODELS[modelId]?.name || "NEXORA ONE";
   }
-
-  /* ==========================================
-     RESPONSIVE STYLES
-  ========================================== */
 
   function injectStyles() {
     if (document.getElementById("aither-model-styles")) return;
@@ -171,8 +167,13 @@
         box-sizing: border-box;
       }
 
-      .aither-model-item:hover { background: rgba(255,255,255,.07); }
-      .aither-model-item.selected { background: rgba(124,92,255,.13); }
+      .aither-model-item:hover {
+        background: rgba(255,255,255,.07);
+      }
+
+      .aither-model-item.selected {
+        background: rgba(124,92,255,.13);
+      }
 
       .aither-model-item > div:first-child {
         flex: 1;
@@ -240,44 +241,31 @@
           padding: 8px;
         }
 
-        .aither-model-item { padding: 13px 10px; }
+        .aither-model-item {
+          padding: 13px 10px;
+        }
       }
 
       @media (max-height: 500px) {
-        .aither-model-menu { max-height: calc(100dvh - 70px); }
+        .aither-model-menu {
+          max-height: calc(100dvh - 70px);
+        }
       }
     `;
 
     document.head.appendChild(style);
   }
 
-  /* ==========================================
-     UPDATE SELECTOR LABEL
-  ========================================== */
-
   function updateSelectorLabel() {
     if (!selector) return;
 
-    const name = getModelName(AITHER.selectedModel);
-
-    const label = selector.querySelector(
-      "#selectedModelName"
-    ) || selector.querySelector("span:nth-child(2)");
+    const label = selector.querySelector("#selectedModelName")
+      || selector.querySelector("span:nth-child(2)");
 
     if (label) {
-      label.textContent = name;
-    } else {
-      const spans = selector.querySelectorAll("span");
-
-      if (spans.length > 1) {
-        spans[1].textContent = name;
-      }
+      label.textContent = getModelName(AITHER.selectedModel);
     }
   }
-
-  /* ==========================================
-     CREATE MENU
-  ========================================== */
 
   function createMenu() {
     if (document.getElementById("aitherModelMenu")) {
@@ -291,10 +279,7 @@
     menu.id = "aitherModelMenu";
 
     menu.innerHTML = `
-      <div class="aither-model-heading">
-        Modèles AITHER
-      </div>
-
+      <div class="aither-model-heading">Modèles AITHER</div>
       <div id="aitherModelList">
         <div class="aither-model-message">
           Chargement des modèles...
@@ -303,19 +288,13 @@
     `;
 
     document.body.appendChild(menu);
-
     list = menu.querySelector("#aitherModelList");
   }
-
-  /* ==========================================
-     RESPONSIVE MENU POSITION
-  ========================================== */
 
   function positionMenu() {
     if (!selector || !menu) return;
 
     const rect = selector.getBoundingClientRect();
-
     const viewportWidth = document.documentElement.clientWidth;
     const viewportHeight = window.visualViewport
       ? window.visualViewport.height
@@ -323,30 +302,25 @@
 
     const margin = 10;
     const gap = 10;
-
     const menuWidth = Math.min(340, viewportWidth - margin * 2);
 
     let left = rect.left + rect.width / 2 - menuWidth / 2;
-
     left = Math.max(
       margin,
       Math.min(left, viewportWidth - menuWidth - margin)
     );
 
-    const availableBelow =
-      viewportHeight - rect.bottom - gap - margin;
-
-    const availableAbove =
-      rect.top - gap - margin;
+    const below = viewportHeight - rect.bottom - gap - margin;
+    const above = rect.top - gap - margin;
 
     let top;
     let maxHeight;
 
-    if (availableBelow >= 180 || availableBelow >= availableAbove) {
+    if (below >= 180 || below >= above) {
       top = rect.bottom + gap;
-      maxHeight = Math.max(120, availableBelow);
+      maxHeight = Math.max(120, below);
     } else {
-      maxHeight = Math.max(120, availableAbove);
+      maxHeight = Math.max(120, above);
       top = Math.max(
         margin,
         rect.top - gap - Math.min(menu.scrollHeight, maxHeight)
@@ -359,18 +333,13 @@
     menu.style.maxHeight = maxHeight + "px";
   }
 
-  /* ==========================================
-     OPEN / CLOSE MENU
-  ========================================== */
-
   function openMenu() {
     menu.classList.add("open");
     selector.setAttribute("aria-expanded", "true");
-
     positionMenu();
 
     if (AITHER.models.length === 0) {
-      loadModels();
+      loadModels().catch(() => {});
     }
   }
 
@@ -387,14 +356,8 @@
     }
   }
 
-  /* ==========================================
-     LOAD MODELS FROM BACKEND
-  ========================================== */
-
   async function loadModels() {
     if (loadPromise) return loadPromise;
-
-    isLoading = true;
 
     list.innerHTML = `
       <div class="aither-model-message">
@@ -406,9 +369,7 @@
       try {
         const response = await fetch(API_URL, {
           method: "GET",
-          headers: {
-            "Accept": "application/json"
-          }
+          headers: { "Accept": "application/json" }
         });
 
         const data = await response.json();
@@ -433,31 +394,25 @@
           );
         }
 
-        /* Le catalogue officiel fait foi : un modèle que /api/models ne
-           connaît pas encore (ONE+, OMNI V1.LITE) s'affiche quand même.
-           Le serveur de chat contrôle ensuite l'accès réel. */
-        AITHER.models = Object.values(OFFICIAL_MODELS).map(official => ({
+        catalogueModels = Object.values(OFFICIAL_MODELS).map(official => ({
           ...(backendModels.find(model => model.id === official.id) || {}),
           ...official
         }));
 
-        const savedModelExists = AITHER.models.some(
+        AITHER.models = catalogueModels.filter(canUseModel);
+
+        const selectedExists = AITHER.models.some(
           model => model.id === AITHER.selectedModel
         );
 
-        if (!savedModelExists) {
+        if (!selectedExists) {
           AITHER.selectedModel = "nexora-one";
-
-          localStorage.setItem(
-            STORAGE_KEY,
-            AITHER.selectedModel
-          );
+          localStorage.setItem(STORAGE_KEY, AITHER.selectedModel);
         }
 
         updateSelectorLabel();
         renderModels();
         positionMenu();
-
         notifyModelChange(AITHER.selectedModel);
 
         return AITHER.models;
@@ -479,13 +434,12 @@
 
         list.querySelector(".aither-model-retry")
           ?.addEventListener("click", () => {
-            loadModels();
+            loadModels().catch(() => {});
           });
 
         throw error;
 
       } finally {
-        isLoading = false;
         loadPromise = null;
       }
     })();
@@ -493,33 +447,22 @@
     return loadPromise;
   }
 
-  /* ==========================================
-     DISPLAY MODELS
-  ========================================== */
-
   function renderModels() {
     if (!list) return;
 
     list.innerHTML = "";
 
     AITHER.models.forEach(model => {
-      const isSelected =
-        model.id === AITHER.selectedModel;
-
+      const isSelected = model.id === AITHER.selectedModel;
       const button = document.createElement("button");
 
       button.type = "button";
       button.className =
-        "aither-model-item" +
-        (isSelected ? " selected" : "");
+        "aither-model-item" + (isSelected ? " selected" : "");
 
-      button.setAttribute(
-        "aria-pressed",
-        String(isSelected)
-      );
+      button.setAttribute("aria-pressed", String(isSelected));
 
       const info = document.createElement("div");
-
       const name = document.createElement("div");
       name.className = "aither-model-name";
 
@@ -554,21 +497,14 @@
     });
   }
 
-  /* ==========================================
-     SELECT MODEL
-  ========================================== */
-
   function selectModel(modelId) {
-    const model = AITHER.models.find(
-      item => item.id === modelId
-    );
+    const model = AITHER.models.find(item => item.id === modelId);
 
-    if (!model) return;
+    if (!model || !canUseModel(model)) return;
 
     const changed = AITHER.selectedModel !== modelId;
 
     AITHER.selectedModel = modelId;
-
     localStorage.setItem(STORAGE_KEY, modelId);
 
     updateSelectorLabel();
@@ -580,14 +516,8 @@
     }
   }
 
-  /* ==========================================
-     NOTIFY OTHER APP MODULES
-  ========================================== */
-
   function notifyModelChange(modelId) {
-    const model = AITHER.models.find(
-      item => item.id === modelId
-    );
+    const model = AITHER.models.find(item => item.id === modelId);
 
     window.dispatchEvent(
       new CustomEvent("aither:model-change", {
@@ -600,17 +530,31 @@
     );
   }
 
-  /* ==========================================
-     INITIALIZE
-  ========================================== */
+  function setUserPlan(plan) {
+    currentPlan = normalizePlan(plan);
+
+    AITHER.models = catalogueModels.filter(canUseModel);
+
+    const selectedAllowed = AITHER.models.some(
+      model => model.id === AITHER.selectedModel
+    );
+
+    if (!selectedAllowed) {
+      AITHER.selectedModel = "nexora-one";
+      localStorage.setItem(STORAGE_KEY, AITHER.selectedModel);
+      updateSelectorLabel();
+      notifyModelChange(AITHER.selectedModel);
+    }
+
+    renderModels();
+    return currentPlan;
+  }
 
   function init() {
     selector = document.getElementById("modelSelector");
 
     if (!selector) {
-      console.error(
-        "AITHER: bouton modelSelector introuvable."
-      );
+      console.error("AITHER: bouton modelSelector introuvable.");
       return;
     }
 
@@ -621,7 +565,6 @@
     selector.setAttribute("aria-expanded", "false");
 
     updateSelectorLabel();
-
     selector.addEventListener("click", toggleMenu);
 
     document.addEventListener("click", event => {
@@ -634,46 +577,32 @@
     });
 
     document.addEventListener("keydown", event => {
-      if (event.key === "Escape") {
-        closeMenu();
-      }
+      if (event.key === "Escape") closeMenu();
     });
 
     window.addEventListener("resize", () => {
-      if (menu.classList.contains("open")) {
-        positionMenu();
-      }
+      if (menu.classList.contains("open")) positionMenu();
     });
 
     window.addEventListener("scroll", () => {
-      if (menu.classList.contains("open")) {
-        positionMenu();
-      }
+      if (menu.classList.contains("open")) positionMenu();
     }, true);
 
     if (window.visualViewport) {
-      window.visualViewport.addEventListener(
-        "resize",
-        () => {
-          if (menu.classList.contains("open")) {
-            positionMenu();
-          }
-        }
-      );
+      window.visualViewport.addEventListener("resize", () => {
+        if (menu.classList.contains("open")) positionMenu();
+      });
     }
 
-    // Chargement immédiat du catalogue.
     loadModels().catch(() => {});
   }
-
-  /* ==========================================
-     PUBLIC API
-  ========================================== */
 
   AITHER.ModelSelector = {
     init,
     loadModels,
     selectModel,
+    setUserPlan,
+    getUserPlan: () => currentPlan,
     getSelectedModel: () => AITHER.selectedModel,
     getSelectedModelName: () => getModelName(AITHER.selectedModel),
     getModels: () => [...AITHER.models]
