@@ -254,6 +254,10 @@
                     throw new Error("Réponse du serveur invalide.");
                 }
 
+                if (data && typeof data.plan === "string") {
+                    AITHER.ModelSelector?.setUserPlan?.(data.plan);
+                }
+
                 if (!response.ok || data.success === false) {
                     throw new Error(data.error || "Impossible de charger l'accueil.");
                 }
