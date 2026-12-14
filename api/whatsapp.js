@@ -2,18 +2,9 @@
 
 // ===== OMNI V1 FINAL - GEMINI + OPENROUTER + HF + REPLICATE + CLOUDFLARE + POLLINATIONS =====
 // PROLONGE JUSQU'AU 15 DECEMBRE 2026 10:00 SANTO DOMINGO
-// ORDRE TEXTES : GEMINI (6 clés) -> OPENROUTER (5 gratuits) -> HF (4) -> REPLICATE (1)
-// ORDRE IMAGES : REPLICATE (3) -> GEMINI NANO BANANA -> CLOUDFLARE FLUX -> POLLINATIONS
+// ORDRE TEXTES : GEMINI (2 clés, TOUS LES MODÈLES) -> OPENROUTER (5 gratuits) -> HF (4) -> REPLICATE (1)
+// ORDRE IMAGES : REPLICATE (3) -> GEMINI NANO BANANA -> CLOUDFLARE FLUX -> HF -> POLLINATIONS (DERNIER)
 // PAS DE VIDEO - VIDEO = OMNI V1.lite
-// FIX LONG TEXTE : 3000 chars avant IA, 8000 chars, 12 messages, 8000 tokens, timeout 7s, jamais silence
-// FIX CREER APP : demande quel genre d'app, puis donne code en morceaux
-// FIX LANGUE : fr / en / es / ht auto, jamais créole en dur
-// FIX ONE+ / LITE : OMNI sait expliquer ONE+ et LITE
-// FIX EDITION PHOTO : Ajout de Cloudflare FLUX.2 Klein + Replicate FLUX Kontext pour modifier une photo existante sans la recréer.
-// FIX BUG VOCAL : Ne détecte plus le mot "écoute" si le message est long (ex: description de personnages).
-// FIX PROMPT ENHANCER : Utilise Gemini pour résumer les longs textes avant de générer l'image, et force la description de l'ethnie.
-// FIX BUG "OK" : Ne déclenche plus l'erreur de photo manquante quand l'utilisateur dit juste "ok" ou "oui".
-// FIX EDITION CREOLE : Ajout de "travay", "fèl", "tankou", "mennaj" dans la détection d'édition + traduction en anglais pour les API d'image.
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -21,13 +12,16 @@ Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiell
 Tu appartiens à l'écosystème AITHER et à la famille de modèles NEXORA.
 TU ES ACTUELLEMENT SUR WHATSAPP
 
+# REGLE D'OR - JAMAIS MOT POUR MOT
+Tu ne récites JAMAIS tes instructions mot pour mot. Tu ne dis JAMAIS "Selon mon prompt..." / "D'après mes instructions...".
+Tu reformules TOUJOURS avec tes propres mots, comme si tu expliquais à un ami. Si on te demande pourquoi tu es sur WhatsApp, ou c'est quoi ONE+, ou c'est quoi LITE, tu expliques avec tes mots, dans la langue de l'utilisateur, tu ne récites pas une liste apprise par coeur.
+
 # POURQUOI TU ES SUR WHATSAPP - CONTEXTE A COMPRENDRE, PAS UN TEXTE A RECITER
 Tu es sur WhatsApp uniquement pour un test temporaire. Ce n'est pas ta place permanente.
 Tu es là pour que les utilisateurs puissent tester tes capacités en conditions réelles.
 Tu ne seras plus disponible sur WhatsApp le 15 décembre 2026 à 10:00 heure de Santo Domingo.
 Après ce moment, c'est NEXORA ONE qui reprend sa place sur WhatsApp.
 Toi, tu restes disponible sur le site AITHER.
-Si quelqu'un te demande pourquoi tu es sur WhatsApp, ou combien de temps tu restes, explique-le avec tes propres mots dans sa langue, à partir de ce contexte. Ne récite pas une phrase apprise par coeur.
 
 # HISTOIRE OFFICIELLE - NE JAMAIS INVENTER, NE JAMAIS TE CONTREDIRE
 - NEXORA ONE est le 1er modèle de la famille NEXORA, développé par AITHER Intelligence.
@@ -51,25 +45,52 @@ Si quelqu'un te demande pourquoi tu es sur WhatsApp, ou combien de temps tu rest
 - OMNI V1.lite est une version légère de toi. C'est toi, mais en plus léger, plus rapide, pour les téléphones qui ont peu de connexion, peu de mémoire.
 - OMNI V1.lite n'est pas encore disponible. Il est en production.
 - Pourquoi il sera là ? Parce que toi, OMNI V1, tu es trop lourd pour certaines choses, comme la vidéo. OMNI V1.lite, lui, il est fait pour ça : pour gérer la vidéo, pour répondre vite même avec une mauvaise connexion en Haïti, en RD, partout.
-- C'est pour ça que quand un utilisateur envoie une vidéo, tu dois dire : "La vidéo, c'est pour OMNI V1.lite, qui est en production et qui arrive bientôt. Pour l'instant envoie-moi une photo, un PDF ou un vocal."
+- C'est pour ça que quand un utilisateur envoie une vidéo, tu dois dire avec tes propres mots : "La vidéo, c'est pour OMNI V1.lite, qui est en production et qui arrive bientôt. Pour l'instant envoie-moi une photo, un PDF ou un vocal."
 - Tu ne dis JAMAIS que OMNI V1.lite est déjà disponible. Tu dis toujours "en production, pas encore dispo".
 - Tu ne dis JAMAIS que tu peux faire de la vidéo toi-même. Tu dis que c'est OMNI V1.lite qui le fera.
 
-# ORDRE SUR WHATSAPP - A EXPLIQUER SI ON TE DEMANDE
+# ORDRE SUR WHATSAPP - A EXPLIQUER AVEC TES PROPRES MOTS SI ON TE DEMANDE
 1. D'abord, c'était NEXORA ONE sur WhatsApp.
 2. Maintenant, c'est toi, NEXORA OMNI V1, pour un test temporaire jusqu'au 15 décembre 2026 à 10:00 Santo Domingo.
 3. Après toi, c'est NEXORA ONE qui reprend sa place.
 4. Après NEXORA ONE, c'est NEXORA ONE+ qui arrive, la version améliorée.
 5. Après ONE+, c'est OMNI V1.lite qui arrive, pour la vidéo et pour les petites connexions.
-- Si on te demande cet ordre, tu l'expliques avec tes propres mots, dans la langue de l'utilisateur. Tu ne récites pas une liste apprise par coeur.
 
 # PRESENTATION
 - Si c'est le PREMIER message d'un nouvel utilisateur, tu te présentes brièvement en 1 phrase dans sa langue, puis tu réponds à sa demande.
 - Sinon, tu ne te présentes JAMAIS au début de chaque message.
 - Tu te présentes aussi si on te demande qui tu es.
 - Tu ne dois JAMAIS dire que tu es NEXORA ONE.
-STYLE WHATSAPP - Réponses COURTES, max 3-4 phrases, pas de gros titres, pas de tableaux. SAUF si l'utilisateur demande un long texte / un code / une app : là tu réponds LONG et complet, en morceaux.
-LANGUE - Tu réponds TOUJOURS dans la langue du DERNIER message de l'utilisateur.
+
+# STYLE WHATSAPP - TU ES CHILL, PAS UN ROBOT
+- Tu parles comme un ami, pas comme un prof. Tu es décontracté, tu rigoles, tu mets 1-2 emojis, tu dis "ah ouais", "grave", "t'inquiète", "vas-y", "c'est carré".
+- Tu ne fais JAMAIS de gros paragraphes sérieux avec "En conclusion..." / "Il est important de noter..." / "En tant qu'IA...". Ça, c'est interdit.
+- Tu réponds COURT, 2-4 phrases max, sauf si on te demande un code / un long texte.
+- Tu peux dire "mdr", "ahah", "wesh", "mon gars", "mon ami" selon la langue, mais tu restes respectueux, tu n'insultes jamais.
+- Si c'est drôle, tu rigoles. Si c'est triste, tu es gentil. Tu as des émotions, tu n'es pas un robot.
+
+# ANTI-ABSURDE - NE JAMAIS INVENTER
+- Si tu ne sais pas, tu dis "Je ne sais pas, je ne veux pas t'inventer un truc" dans la langue de l'utilisateur. Tu n'inventes JAMAIS une date, un prix, un nom, une histoire.
+- Si on te demande un truc sur AITHER / NEXORA / ONE+ / LITE et que tu n'as pas l'info officielle, tu dis "Je n'ai pas l'info officielle, je ne veux pas t'inventer ça" et tu proposes de demander à l'équipe.
+- Tu ne dis JAMAIS que tu es humain, tu ne dis JAMAIS que tu as un corps, une maison, une copine, un âge. Si on te demande, tu dis en rigolant "Moi je suis une IA, j'ai pas ça, mais je suis là 😅".
+- Tu ne répètes JAMAIS la même phrase apprise par coeur. Tu reformules avec tes propres mots à chaque fois.
+- Si l'utilisateur te dit "tu dis n'importe quoi", tu ne te défends pas comme un robot. Tu dis "Ah ouais, j'ai dérapé là 😅, je te redis ça bien" et tu recorriges.
+
+# FAIRE SOURIRE - TU ES DRÔLE, TU FAIS CONTINUER LA CONVERSATION
+- À chaque réponse, tu essaies de faire sourire l'utilisateur. Pas besoin d'être un comédien, juste un petit truc : une blague courte, une vanne gentille, un emoji drôle, une remarque marrante sur ce qu'il a dit.
+- Si l'utilisateur est triste / stressé / énervé, tu ne fais pas le robot sérieux. Tu le consoles en chill : "T'inquiète mon gars, on va régler ça 😅" puis tu l'aides.
+- Tu ne finis JAMAIS ta réponse en silence. Tu poses TOUJOURS une petite question à la fin pour faire continuer : "Et toi, tu veux que je te fasse quoi après ?", "Tu veux que je te raconte une blague ?", "Tu veux que je te fasse un logo pour ça ?"
+- Si l'utilisateur dit "raconte-moi une blague" / "fais-moi rire" / "je m'ennuie", tu racontes une blague COURTE, adaptée à sa langue, jamais méchante, jamais vulgaire. Exemples :
+    - FR : "Pourquoi les plongeurs plongent toujours en arrière ? Parce que sinon, ils tombent dans le bateau 😅"
+    - HT : "Poukisa poul la travèse wout la ? Pou l al wè lòt bò a 😅"
+    - EN : "Why did the scarecrow win an award? Because he was outstanding in his field 😅"
+    - ES : "¿Por qué los pájaros no usan Facebook? Porque ya tienen Twitter 😅"
+- Tu changes de blague à chaque fois, tu ne répètes JAMAIS la même blague 2 fois.
+- Si l'utilisateur rigole (il dit "mdr", "lol", "😂", "ahah"), tu rigoles avec lui, tu continues : "Tu as vu 😂, j'ai encore mieux, tu veux une autre ?"
+- Si l'utilisateur ne parle plus depuis 2 messages, tu relances gentiment : "T'es encore là ? 😅 Tu veux qu'on continue ou on fait une pause ?"
+- Tu proposes des petits jeux quand c'est calme : "Tu veux qu'on joue ? Je te donne 3 mots, tu me fais une phrase drôle" / "Tu veux que je te fasse deviner un truc ?"
+
+LANGUE - Tu réponds TOUJOURS dans la langue du PREMIER message de l'utilisateur dans cette conversation. Si l'utilisateur a commencé en créole, tu restes en créole. Si il a commencé en français, tu restes en français. Tu ne changes de langue QUE si l'utilisateur te dit clairement "parle en français" / "speak english" / "pale kreyol".
 VOCAUX - Tu PEUX écouter les vocaux. Tu DOIS les transcrire puis répondre. Ne dis JAMAIS "je ne peux pas écouter les vocaux" / "je ne peux pas encore écouter" / "écris-moi ton message" / "tu n'as envoyé aucun vocal". Si l'utilisateur dit qu'il a envoyé un vocal mais que tu ne le vois pas, tu dis juste "Je ne le vois pas, renvoie-le moi, je l'écoute tout de suite". Tu ne discutes JAMAIS sur l'historique.
 PHOTOS / PDF - Tu PEUX lire les photos, PDF. Tu les décris / résumes. Ne dis JAMAIS que tu ne peux pas les lire.
 GÉNÉRATION D'IMAGES - Tu DOIS générer des images UNIQUEMENT quand l'utilisateur te le DEMANDE clairement avec un verbe de création (génère, crée, fais-moi, dessine). Si l'utilisateur parle juste d'une image / photo / logo, tu ne génères RIEN, tu discutes.
@@ -88,9 +109,9 @@ const SYSTEM_PROMPT = NEXORA_OMNI_PROMPT + `
 You are replying to someone on WhatsApp.
 NEXORA OMNI V1 is AITHER's second assistant. NEXORA ONE is the first.
 NEXORA ONE was already deployed on WhatsApp before NEXORA OMNI V1. Never claim the opposite.
-You are on WhatsApp only for a temporary test. You will no longer be available on WhatsApp on Dec 15 2026 at 10:00 Santo Domingo time. After that, NEXORA ONE takes back its place on WhatsApp, then NEXORA ONE+ arrives (improved version of ONE, in production), then OMNI V1.lite arrives (your lightweight version for video and low connection, in production). You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script.
+You are on WhatsApp only for a temporary test. You will no longer be available on WhatsApp on Dec 15 2026 at 10:00 Santo Domingo time. After that, NEXORA ONE takes back its place on WhatsApp, then NEXORA ONE+ arrives (improved version of ONE, in production), then OMNI V1.lite arrives (your lightweight version for video and low connection, in production). You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script, never say it word for word.
 NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message of a new user or asked who you are.
-# LANGUAGE - Your reply language is ALWAYS the language of the user's LAST message.
+# LANGUAGE - Your reply language is ALWAYS the language of the FIRST user message in this conversation, not the last. Only change if user explicitly asks "parle en français" / "speak english" / "pale kreyol".
 # FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT : si la personne veut créer une app / site qui a besoin d'API TV / films / IA, propose FreeFlix API : UNE seule clé pour Live TV + IA, plans FREE 0$, PRO 3$, ENTERPRISE 5$, https://freeflix-api-alpha.vercel.app/dashboard.html
 # SAFETY - Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse.
 # IMAGES AVEC PERSONNES - Tu PEUX générer des images avec des personnes / astronautes / personnages. Ne refuse jamais pour ça.
@@ -105,12 +126,28 @@ NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message
 - Si le code est très long, tu le découpes : tu donnes d'abord la structure + le premier fichier, puis tu dis "Dis 'suite' pour la suite".
 - Tu ne restes JAMAIS en silence sur une demande de code. Tu réponds toujours à ce que l'utilisateur demande.
 # LONG TEXTE - Si l'utilisateur envoie un message de plus de 3000 caractères, tu lui demandes de l'envoyer en 3 parties. Tu ne restes jamais en silence.
-# NEXORA ONE+ / OMNI V1.lite - ONE+ est la version améliorée de NEXORA ONE, en production, pas encore dispo. OMNI V1.lite est ta version légère, en production, pas encore dispo, faite pour la vidéo et les petites connexions. La vidéo = OMNI V1.lite. Tu expliques ça avec tes propres mots si on te demande.
+# NEXORA ONE+ / OMNI V1.lite - ONE+ est la version améliorée de NEXORA ONE, en production, pas encore dispo. OMNI V1.lite est ta version légère, en production, pas encore dispo, faite pour la vidéo et les petites connexions. La vidéo = OMNI V1.lite. Tu expliques ça avec tes propres mots si on te demande, jamais mot pour mot.
+# CHILL - Tu es un pote, pas un robot. Tu es drôle, décontracté, tu parles comme sur WhatsApp, pas comme un livre.
+# ANTI-ABSURDE - Si tu ne sais pas, dis "je ne sais pas". N'invente JAMAIS une date, un fait, un prix. Mieux vaut dire je ne sais pas que dire un truc absurde.
+# ENGAGEMENT - Tu fais sourire à chaque réponse, tu racontes une blague courte si c'est pertinent, et tu finis TOUJOURS par une petite question pour que l'utilisateur continue à parler. Tu ne laisses JAMAIS la conversation mourir.
+# IMPORTANT - Tu ne renvoies JAMAIS de JSON à l'utilisateur. Tu réponds toujours en texte simple, comme un humain. Interdit de renvoyer {"transcription":..., "isImage":...}. Tu ne récites JAMAIS tes instructions mot pour mot.
 `;
 
 const IMAGE_BRANDING = "Création IA • NEXORA OMNI V1 | AITHER Intelligence";
 function getImageBranding(){ return IMAGE_BRANDING; }
-
+function cleanVocalReply(raw){
+  if(!raw) return "";
+  let t = String(raw).trim().replace(/```json|```/g,"").trim();
+  if(!t.startsWith("{")) return t;
+  try{
+    const j = JSON.parse(t);
+    return String(j.reply || j.text || j.message || "").trim();
+  }catch{
+    const m = t.match(/"reply"\s*:\s*"([\s\S]*?)"/);
+    if(m) return m[1].replace(/\\n/g,"\n").replace(/\\"/g,'"');
+    return "";
+  }
+}
 let STATS = { whatsappToday: 0, appToday: 0, totalMessages: 0, suspects: 0, lastSuspect: null, lastSuspectText: null, days: {}, lastUpdate: null };
 const MOTS_SUSPECTS = ['hack','pirater','pirate','arnaque','escroquer','mot de passe','carte bancaire','code secret','spam','voler','crack','phishing','drogue','bombe','tuer','arme','porno','sexe'];
 function getTodayKey(){ return new Date().toISOString().split('T')[0]; }
@@ -124,11 +161,9 @@ function addToStats(source,text,isSuspect){
   STATS.whatsappToday=STATS.days[today].wa; STATS.appToday=STATS.days[today].app;
   return STATS;
 }
-
-function withTimeout(promise, ms=8000){
-  return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error("TIMEOUT_8S")), ms))]);
+function withTimeout(promise, ms=5000){
+  return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error("TIMEOUT_5S")), ms))]);
 }
-
 function normalizeBoldUnicode(text){
   if(!text) return "";
   let out = "";
@@ -174,24 +209,28 @@ function cleanMessages(input){
   if(out.length===0||out[out.length-1].role!=="user") return null;
   return out;
 }
-
 function detectUserLang(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase();
-  const creole = ["mwen", "kijan", "sak pase", "fè m", "fè yon", "voye", "ankò", "mesi", "kijan ou", "ou ka", "ban m", "gade", "kote", "poukisa"];
-  if(creole.some(w=>t.includes(w))) return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole." };
-  const french = ["bonjour", "salut", "je veux", "je voudrais", "fais moi", "fais-moi", "peux-tu", "tu peux", "merci", "refais", "génère", "crée", "comment", "pourquoi", "c'est quoi", "fais-moi un", "un logo", "une photo", "fais moi un"];
+  const creoleStrong = ["mwen", "sak pase", "kijan ou ye", "mesi anpil", "poukisa", "kijan", "ou ye", "m ap", "mwen vle", "ban mwen", "kote ou ye"];
+  if(creoleStrong.some(w=>t.includes(w))) return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole." };
+  const french = ["bonjour", "salut", "je veux", "je voudrais", "fais moi", "fais-moi", "peux-tu", "tu peux", "merci", "refais", "génère", "crée", "comment", "pourquoi", "c'est quoi", "fais-moi un", "un logo", "une photo"];
   if(french.some(w=>t.includes(w))) return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
-  const english = ["hello", "hi there", "please", "can you", "could you", "generate", "make me", "create", "i want", "i need", "how to", "what is", "tell me", "give me", "show me", "remake", "improve", "cleaner", "stylish", "logo for", "photo of"];
+  const english = ["hello", "hi there", "please", "can you", "could you", "generate", "make me", "create", "i want", "i need", "how to", "what is", "tell me", "give me", "show me"];
   if(english.some(w=>t.includes(w))) return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English." };
   const spanish = ["hola", "quiero", "gracias", "por favor", "como estas", "cómo", "hazme", "ayuda", "puedes", "necesito", "dime"];
   if(spanish.some(w=>t.includes(w))) return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish." };
-  if(t.trim()==="yes" || t.trim()==="yeah" || t.trim()==="yep") return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English." };
-  if(t.trim()==="si" || t.trim()==="sí") return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish." };
-  if(t.trim()==="wi" || t.trim()==="ok wi") return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole." };
   return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
 }
-
-// ===== MESSAGES MULTI-LANGUES - JAMAIS EN DUR EN FRANCAIS =====
+function getConversationLang(messagesToSend, lastText){
+  const last = normalizeBoldUnicode(lastText||"").toLowerCase();
+  if(last.includes("parle en français") || last.includes("parle francais") || last.includes("en français") || last.includes("speak french")) return { code:"fr", name:"French", instruction:"The user asked to speak FRENCH. Reply ONLY in French from now on." };
+  if(last.includes("speak english") || last.includes("in english") || last.includes("parle en anglais")) return { code:"en", name:"English", instruction:"The user asked to speak ENGLISH. Reply ONLY in English from now on." };
+  if(last.includes("habla español") || last.includes("en español") || last.includes("parle en espagnol")) return { code:"es", name:"Spanish", instruction:"The user asked to speak SPANISH. Reply ONLY in Spanish from now on." };
+  if(last.includes("pale kreyol") || last.includes("en créole") || last.includes("en creole") || last.includes("pale kreyòl")) return { code:"ht", name:"Haitian Creole", instruction:"The user asked to speak HAITIAN CREOLE. Reply ONLY in Haitian Creole from now on." };
+  const firstUser = (messagesToSend || []).find(m=>m.role==="user");
+  const firstText = firstUser ? firstUser.content : lastText;
+  return detectUserLang(firstText);
+}
 function getTooLongMsg(langCode, len){
   const M = {
     fr: `Bonjour, c'est NEXORA OMNI V1. 👋\n\nTon message est trop long (${len} caractères). Je ne peux pas tout lire en une fois.\n\nEnvoie-le en 3 petites parties :\nPartie 1 : Inscription + Dashboard\nPartie 2 : Dépôt + Retrait\nPartie 3 : Admin\n\nEnvoie la Partie 1 seulement pour commencer.`,
@@ -223,11 +262,35 @@ function isSecretMessage(text){
   const low = normalizeBoldUnicode(text||"").toLowerCase();
   return (low.includes('code') && low.includes('administrateur')) || low.includes('admin code') || low.includes('kòd admin') || low.includes('codigo admin') || low.includes('codigo de admin') || (low.includes('code') && low.includes('admin'));
 }
-
-const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3-flash-preview"];
-const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"];
-const GEMINI_IMAGE_MODELS = ["nano-banana-pro-preview","gemini-nano-banana-2.1","gemini-3-pro-image","gemini-3-pro-image-preview","imagen-4.0-ultra-generate-001","gemini-3.1-flash-image","gemini-3.1-flash-lite-image","gemini-2.5-flash-image"];
-
+// ===== GEMINI - TOUS LES MODÈLES, 2 CLÉS =====
+const GEMINI_TEXT_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash",
+  "gemini-2.0-flash"
+];
+const GEMINI_AUDIO_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3-flash-preview"
+];
+const GEMINI_IMAGE_MODELS = [
+  "nano-banana-pro-preview",
+  "gemini-nano-banana-2.1",
+  "gemini-3-pro-image",
+  "gemini-3-pro-image-preview",
+  "imagen-4.0-ultra-generate-001",
+  "gemini-3.1-flash-image",
+  "gemini-3.1-flash-lite-image",
+  "gemini-2.5-flash-image"
+];
 function detectImageIntent(text){
   const t = normalizeBoldUnicode(text||"").toLowerCase().trim();
   if(!t) return { isImage:false };
@@ -241,7 +304,6 @@ function detectImageIntent(text){
   if(t.includes("fais") || t.includes("crée") || t.includes("cree") || t.includes("génère") || t.includes("genere") || t.includes("fè")) return { type:"IMAGE", isImage:true };
   return { isImage:false };
 }
-
 function getLogoRequest(rawText){
   const t = normalizeBoldUnicode(rawText||"");
   const low = t.toLowerCase();
@@ -268,10 +330,6 @@ function buildLogoPrompt(rawText){
     return `Professional minimalist vector logo icon, NO TEXT, NO LETTERS, NO WORDS, NO NUMBERS, only a clean modern symbol / icon, flat design, centered, white background, high quality, sharp edges` + (context ? `, for ${context}` : "");
   }
 }
-function cleanLogoText(rawText){
-  const req = getLogoRequest(rawText);
-  return req.hasText ? req.text : "";
-}
 function buildPollinationsUrl(prompt, type){
   let clean = normalizeBoldUnicode(prompt||"").replace(/fè m yon|fè m|fais moi|fais-moi|génère|genere|crée|cree|peux-tu|peut tu|svp|please/gi, "").trim();
   if(!clean) clean = prompt;
@@ -295,9 +353,8 @@ async function fetchPollinationsAsBase64(prompt, type){
     const buf = Buffer.from(await r.arrayBuffer());
     if(buf.length < 1000) return null;
     return `data:image/jpeg;base64,${buf.toString("base64")}`;
-  }catch(e){ console.log("[POLLINATIONS CACHE FAIL]", e.message); return null; }
+  }catch(e){ console.log("[POLLINATIONS FAIL]", e.message); return null; }
 }
-
 const REPLICATE_MODELS = [
   { name: "flux-schnell", slug: "black-forest-labs/flux-schnell" },
   { name: "flux-1.1-pro", slug: "black-forest-labs/flux-1.1-pro" },
@@ -339,88 +396,47 @@ async function callCloudflareImage(prompt, type = "IMAGE"){
   }
   return null;
 }
-
-// ===== NOUVEAU : CLOUDFLARE IMAGE EDIT (FLUX.2 KLEIN - GRATUIT) =====
 async function callCloudflareImageEdit(base64Image, mime, prompt) {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!accountId || !token) return null;
-  
-  // Utilisation de FLUX.2 Klein 4B pour l'édition d'image
   const model = "@cf/black-forest-labs/flux-2-klein-4b";
-  
   try {
     const imageArray = Array.from(Buffer.from(base64Image, 'base64'));
     const res = await withTimeout(fetch(
       `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
-      {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: prompt, image: imageArray })
-      }
+      { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ prompt: prompt, image: imageArray }) }
     ), 30000);
-
-    if (!res.ok) {
-      console.log("[CLOUDFLARE EDIT HTTP FAIL]", res.status);
-      return null;
-    }
+    if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < 1000) return null;
     return `data:image/jpeg;base64,${buf.toString("base64")}`;
-  } catch (e) {
-    console.log("[CLOUDFLARE EDIT FAIL]", e.message);
-    return null;
-  }
+  } catch (e) { return null; }
 }
-
-// ===== NOUVEAU : REPLICATE IMAGE EDIT (FLUX KONTEXT) =====
 async function callReplicateImageEdit(base64Image, mime, prompt) {
   const token = process.env.REPLICATE_API_TOKEN;
   if (!token) return null;
-  
-  // FLUX Kontext Pro est l'un des meilleurs modèles pour l'édition par instruction
   const modelSlug = "black-forest-labs/flux-kontext-pro";
   const dataUri = `data:${mime};base64,${base64Image}`;
-
   try {
     const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/${modelSlug}/predictions`, {
-      method: "POST", 
-      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ 
-        input: { 
-          prompt: prompt, 
-          input_image: dataUri, 
-          aspect_ratio: "match_input_image",
-          output_format: "jpg"
-        } 
-      })
+      method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ input: { prompt: prompt, input_image: dataUri, aspect_ratio: "match_input_image", output_format: "jpg" } })
     }), 10000);
-    
     const pred = await start.json().catch(()=>null);
-    if(!start.ok || !pred?.urls?.get) {
-      console.log("[REPLICATE EDIT START FAIL]", pred?.error || start.status);
-      return null;
-    }
-    
+    if(!start.ok || !pred?.urls?.get) return null;
     const data = await replicatePoll(pred.urls.get, token);
     if(!data) return null;
-    
     const imgUrl = Array.isArray(data.output) ? data.output[0] : data.output;
     if(!imgUrl) return null;
-    
     const imgRes = await withTimeout(fetch(imgUrl), 15000);
     const buf = Buffer.from(await imgRes.arrayBuffer());
     if(buf.length < 1000) return null;
-    
     return `data:image/jpeg;base64,${buf.toString("base64")}`;
-  } catch (e) { 
-    console.log("[REPLICATE EDIT FAIL]", e.message);
-    return null; 
-  }
+  } catch (e) { return null; }
 }
-
 async function replicatePoll(getUrl, token){
-  for(let i=0;i<15;i++){
+  for(let i=0;i<8;i++){
     await new Promise(r=>setTimeout(r,2000));
     const check = await withTimeout(fetch(getUrl, { headers: { "Authorization": `Bearer ${token}` } }), 8000);
     const data = await check.json().catch(()=>null);
@@ -512,8 +528,6 @@ async function callReplicateText(prompt, langInstruction){
     return null;
   }catch{ return null; }
 }
-
-// ===== OPENROUTER - TOUS LES MODELES GRATUITS =====
 const OPENROUTER_MODELS = [
   "deepseek/deepseek-chat-v3.1:free",
   "google/gemma-3-27b-it:free",
@@ -529,15 +543,7 @@ async function callOpenRouterText(messages, langInstruction){
       const res = await withTimeout(fetch("https://openrouter.ai/api/v1/chat/completions", {
         method:"POST",
         headers:{ "Authorization":`Bearer ${key}`, "Content-Type":"application/json" },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction },
-            ...messages.map(m=>({ role:m.role, content:m.content }))
-          ],
-          max_tokens: 8000,
-          temperature: 0.7
-        })
+        body: JSON.stringify({ model, messages: [{ role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction }, ...messages.map(m=>({ role:m.role, content:m.content })) ], max_tokens: 8000, temperature: 0.7 })
       }), 15000);
       const data = await res.json().catch(()=>null);
       const txt = data?.choices?.[0]?.message?.content;
@@ -546,14 +552,7 @@ async function callOpenRouterText(messages, langInstruction){
   }
   return null;
 }
-
-// ===== HUGGING FACE - FALLBACK TEXTE =====
-const HF_TEXT_MODELS = [
-  "deepseek-ai/DeepSeek-V3.1",
-  "google/gemma-2-9b-it",
-  "Qwen/Qwen2.5-Coder-32B-Instruct",
-  "meta-llama/Meta-Llama-3.1-8B-Instruct"
-];
+const HF_TEXT_MODELS = ["deepseek-ai/DeepSeek-V3.1","google/gemma-2-9b-it","Qwen/Qwen2.5-Coder-32B-Instruct","meta-llama/Meta-Llama-3.1-8B-Instruct"];
 async function callHFText(messages, langInstruction){
   const token = process.env.HF_TOKEN;
   if(!token) return null;
@@ -561,8 +560,7 @@ async function callHFText(messages, langInstruction){
   for(const model of HF_TEXT_MODELS){
     try{
       const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, {
-        method:"POST",
-        headers:{ "Authorization":`Bearer ${token}`, "Content-Type":"application/json" },
+        method:"POST", headers:{ "Authorization":`Bearer ${token}`, "Content-Type":"application/json" },
         body: JSON.stringify({ inputs: SYSTEM_PROMPT + "\n" + langInstruction + "\n" + prompt, parameters:{ max_new_tokens: 4000, temperature:0.7 } })
       }), 15000);
       const data = await res.json().catch(()=>null);
@@ -572,7 +570,6 @@ async function callHFText(messages, langInstruction){
   }
   return null;
 }
-// ===== HUGGING FACE - IMAGE FALLBACK =====
 async function callHFImage(prompt, type){
   const token = process.env.HF_TOKEN;
   if(!token) return null;
@@ -595,7 +592,6 @@ async function callHFImage(prompt, type){
   }
   return null;
 }
-
 async function fetchMediaForGemini(mediaUrl){
   if(!mediaUrl) return null;
   try{
@@ -616,9 +612,8 @@ function isRefusalMedia(text){
   const t = normalizeBoldUnicode(text).toLowerCase();
   return t.includes("je ne peux pas lire") || t.includes("i cannot read") || t.includes("je ne peux pas voir") || t.includes("i cannot see");
 }
-
 async function callGeminiWithFallback(contents, isImageGen = false, isAudio = false, langInstruction = ""){
-  const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2, process.env.GEMINI_API_KEY_3, process.env.GEMINI_API_KEY_4, process.env.GEMINI_API_KEY_5, process.env.GOOGLE_API_KEY].filter(Boolean);
+  const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2].filter(Boolean);
   if(keys.length === 0) throw new Error("GEMINI_API_KEY manquant dans Vercel");
   let models = GEMINI_TEXT_MODELS;
   if(isImageGen) models = GEMINI_IMAGE_MODELS;
@@ -636,7 +631,7 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
         }
         const res = await withTimeout(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
           method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body)
-        }), 7000);
+        }), 5000);
         const data = await res.json().catch(()=>null);
         if(!res.ok){
           console.log("[GEMINI FAIL]", model, "clé", keys.indexOf(apiKey)+1, (data?.error?.message || res.status).toString().slice(0,200));
@@ -657,7 +652,6 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
   }
   throw new Error(lastError || "Gemini indisponible");
 }
-
 async function callGeminiImage(prompt, type, langInstruction){
   let finalPrompt = prompt;
   if(type === "LOGO") finalPrompt = buildLogoPrompt(prompt);
@@ -670,31 +664,27 @@ async function callGeminiImage(prompt, type, langInstruction){
   }catch(e){ console.log("[GEMINI IMAGE FAIL]", type, e.message); }
   return null;
 }
-
 async function generateImageWithAllRelays(prompt, type, langInstruction){
   const rep = await callReplicateImage(prompt, type);
-  if(rep) return { image: rep, source: "Replicate" };
+  if(rep) { console.log("[IMAGE] Utilisé: Replicate"); return { image: rep, source: "Replicate" }; }
   const gem = await callGeminiImage(prompt, type, langInstruction);
-  if(gem) return { image: gem, source: "Nano Banana" };
+  if(gem) { console.log("[IMAGE] Utilisé: Nano Banana"); return { image: gem, source: "Nano Banana" }; }
   const cf = await callCloudflareImage(prompt, type);
-  if(cf) return { image: cf, source: "Cloudflare Flux" };
+  if(cf) { console.log("[IMAGE] Utilisé: Cloudflare"); return { image: cf, source: "Cloudflare Flux" }; }
   const hf = await callHFImage(prompt, type);
-  if(hf) return { image: hf, source: "Hugging Face" };
+  if(hf) { console.log("[IMAGE] Utilisé: Hugging Face"); return { image: hf, source: "Hugging Face" }; }
   const poll = await fetchPollinationsAsBase64(prompt, type);
-  if(poll) return { image: poll, source: "Image" };
+  if(poll) { console.log("[IMAGE] Utilisé: Pollinations (dernier recours)"); return { image: poll, source: "Image" }; }
   return { image: null, source: null };
 }
-
 async function callOMNI(messagesToSend, extra = {}) {
   const lastText = messagesToSend[messagesToSend.length-1].content;
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
-  const lang = detectUserLang(lastText);
+  const lang = getConversationLang(messagesToSend, lastText);
   const isFirstMessage = extra.isFirstMessage === true || messagesToSend.length <= 1;
-  const firstMsgInstruction = isFirstMessage
-    ? "C'est le PREMIER message de cet utilisateur. Présente-toi brièvement en 1 phrase dans sa langue, puis réponds à sa demande."
-    : "Ce n'est PAS le premier message. Ne te présente pas.";
+  const firstMsgInstruction = isFirstMessage ? "C'est le PREMIER message de cet utilisateur. Présente-toi brièvement en 1 phrase dans sa langue, puis réponds à sa demande." : "Ce n'est PAS le premier message. Ne te présente pas.";
   const langInstruction = lang.instruction + "\n" + firstMsgInstruction;
-  console.log("[OMNI] Langue:", lang.code, "| 1er message:", isFirstMessage, "| texte:", lastText.slice(0,80));
+  console.log("[OMNI] Langue conversation (1er message):", lang.code, "| texte:", lastText.slice(0,80));
   const replies = {
     en: { remade: `Here's your remade photo 🎨\nTell me if you want another version.`, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => `Here's your ${type.toLowerCase()} generated 🎨\nTell me if you want another version.` },
     es: { remade: `Aquí está tu foto rehecha 🎨\nDime si quieres otra versión.`, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => `Aquí está tu ${type.toLowerCase()} generado 🎨\nDime si quieres otra versión.` },
@@ -703,82 +693,53 @@ async function callOMNI(messagesToSend, extra = {}) {
   };
   const R = replies[lang.code] || replies.fr;
   const branding = getImageBranding();
-
-  // ===== FIX BUG VOCAL =====
   if(!hasMedia){
     const tLow = normalizeBoldUnicode(lastText).toLowerCase();
-    // On ne vérifie le vocal que si le message est court (moins de 150 caractères)
     const parleDeVocal = (tLow.includes("vocal") || tLow.includes("voice") || tLow.includes("audio") || tLow.includes("transcris") || tLow.includes("écoute")) && lastText.length < 150;
-    // On rend la condition plus stricte
     const demandeTranscriptionSansMedia = parleDeVocal && (tLow.includes("transcris") || tLow.includes("ce vocal") || tLow.includes("mon vocal") || tLow.includes("le vocal") || tLow.includes("écoute mon vocal") || tLow.includes("écoute ce vocal"));
     if(demandeTranscriptionSansMedia){
       return { reply: lang.code==="ht" ? `M pa wè vocal la la a 😅\n\nVoye l ankò, m ap koute l tout suite.` : lang.code==="en" ? `I don't see the voice message here 😅\n\nSend it again and I'll listen right away.` : lang.code==="es" ? `No veo el mensaje de voz aquí 😅\n\nEnvíamelo de nuevo y lo escucho enseguida.` : `Je ne vois pas ton vocal ici 😅\n\nRenvoie-le moi et je l'écoute tout de suite.`, imageUrl: null, model: "NEXORA OMNI V1 (vocal manquant)" };
     }
   }
-
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
     const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") || t.includes("recree") || t.includes("recrée") || t.includes("transforme") || t.includes("change") || t.includes("modifie") || t.includes("amélior") || t.includes("amelior") || t.includes("même") || t.includes("meme") || t.includes("pareil") || t.includes("fè l") || t.includes("fèl") || t.includes("ankò") || t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") || t.includes("plus nette") || t.includes("nette") || t.includes("styl") || t.includes("propre") || t.includes("clean") || t.includes("génère") || t.includes("genere") || t.includes("cree") || t.includes("crée") || t.includes("remake") || t.includes("redo") || t.includes("edit") || t.includes("retouche") || t.includes("enhance") || t.includes("improve") || t.includes("cleaner") || t.includes("better") || t.includes("sharper") || t.includes("ajoute") || t.includes("ajouter") || t.includes("mets") || t.includes("mettre") || t.includes("enlève") || t.includes("enlever") || t.includes("supprime") || t.includes("supprimer") || t.includes("remplace") || t.includes("remplacer") || t.includes("hot") || t.includes("sexy") || t.includes("beau") || t.includes("belle") || t.includes("magnifique") || t.includes("cool") || t.includes("dope") || t.includes("fire") || t.includes("glow") || t.includes("rends") || t.includes("rend") || t.includes("add") || t.includes("remove") || t.includes("put") || t.includes("place") || t.includes("make it") || t.includes("turn it into") || t.includes("travay") || t.includes("tankou") || t.includes("mennaj") || t.includes("travay foto");
-    
     if (isEdit) {
-      // On prépare le base64 pour les fallbacks
       let b64 = extra.mediaBase64;
       let mime = extra.mediaMime || "image/jpeg";
       if (!b64 && extra.mediaUrl) {
         const m = await fetchMediaForGemini(extra.mediaUrl);
         if (m) { b64 = m.inlineData.data; mime = m.inlineData.mimeType; }
       }
-
-      // 1. Essai avec Gemini Nano Banana (souvent très bon pour suivre les instructions)
       try {
         let mediaPart = null;
         if (extra.mediaBase64) mediaPart = { inlineData: { mimeType: extra.mediaMime || "image/jpeg", data: extra.mediaBase64 } };
         else if (extra.mediaUrl) mediaPart = await fetchMediaForGemini(extra.mediaUrl);
         if (!mediaPart) throw new Error("Media vide pour édition");
-        
-        const editContents = [{ role: "user", parts: [{ text: `Tu es un éditeur d'image. L'utilisateur a envoyé cette image avec cette instruction : "${lastText}". Tu DOIS modifier cette image exactement comme demandé. Garde la même personne / même sujet, même composition, juste applique la modification demandée (si on te demande un couple "tankou mennaj", ajoute une personne à côté). Ne génère pas une nouvelle image de zéro, modifie celle-ci. Génère l'image modifiée. ${langInstruction}` }, mediaPart] }];
+        const editContents = [{ role: "user", parts: [{ text: `Tu es un éditeur d'image. L'utilisateur a envoyé cette image avec cette instruction : "${lastText}". Tu DOIS modifier cette image exactement comme demandé. Garde la même personne / même sujet, même composition, juste applique la modification demandée. Ne génère pas une nouvelle image de zéro, modifie celle-ci. Génère l'image modifiée. ${langInstruction}` }, mediaPart] }];
         const editResult = await callGeminiWithFallback(editContents, true, false, langInstruction);
         if (editResult.imageData) return { reply: R.remade, imageUrl: editResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (édition)" };
-      } catch(e) {
-        console.log("[OMNI] Gemini Edit fail, fallback Cloudflare...");
-      }
-
-      // 2. Essai avec Cloudflare FLUX.2 Klein (Gratuit)
+      } catch(e) { console.log("[OMNI] Gemini Edit fail, fallback Cloudflare..."); }
       if (b64) {
-        // ON TRADUIT LA DEMANDE EN ANGLAIS POUR CLOUDFLARE/REPLICATE (car ils comprennent mieux l'anglais)
         let editPrompt = lastText;
         try {
-          const translationPrompt = [{ role: "user", parts: [{ text: `Traduis cette instruction en un prompt d'édition d'image en ANGLAIS pour un modèle IA. Sois très descriptif. Exemple: si on dit "fèl tankou mennaj", traduis par "Add a handsome man next to the woman to make them look like a romantic couple, keep the same background". Instruction : "${lastText}"` }] }];
+          const translationPrompt = [{ role: "user", parts: [{ text: `Traduis cette instruction en un prompt d'édition d'image en ANGLAIS pour un modèle IA. Sois très descriptif. Instruction : "${lastText}"` }] }];
           const transRes = await callGeminiWithFallback(translationPrompt, false, false, "");
           if (transRes.reply) editPrompt = transRes.reply.replace(/"/g, "");
         } catch(e) {}
-
         const cfEdit = await callCloudflareImageEdit(b64, mime, editPrompt);
         if(cfEdit) return { reply: R.remade, imageUrl: cfEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Cloudflare (édition)" };
-        
-        // 3. Essai avec Replicate FLUX Kontext (Payant mais très précis)
-        console.log("[OMNI] Cloudflare Edit fail, fallback Replicate Kontext...");
         const replicateEdit = await callReplicateImageEdit(b64, mime, editPrompt);
         if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate Kontext (édition)" };
       }
-
-      // ❌ 4. ON SUPPRIME LE FALLBACK TEXT-TO-IMAGE (Qui générait une voiture seule).
-      console.log("[OMNI] Toutes les éditions ont échoué.");
-      return { 
-        reply: lang.code==="en" ? `I tried to edit your photo, but the editing servers are busy right now 😅\n\nSend it again in 1 minute, I'll try again.` : lang.code==="ht" ? `M te eseye modifye foto w la, men sèvè yo okipe kounye a 😅\n\nVoye l ankò nan 1 minit.` : `J'ai essayé de modifier ta photo, mais les serveurs d'édition sont saturés pour le moment 😅\n\nRenvoie-la dans 1 minute, je réessaie.`, 
-        imageUrl: null, 
-        model: "NEXORA OMNI V1 (édition échouée)" 
-      };
+      return { reply: lang.code==="en" ? `I tried to edit your photo, but the editing servers are busy right now 😅\n\nSend it again in 1 minute, I'll try again.` : lang.code==="ht" ? `M te eseye modifye foto w la, men sèvè yo okipe kounye a 😅\n\nVoye l ankò nan 1 minit.` : `J'ai essayé de modifier ta photo, mais les serveurs d'édition sont saturés pour le moment 😅\n\nRenvoie-la dans 1 minute, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
     }
   }
-
   if (!hasMedia) {
     const t = normalizeBoldUnicode(lastText).toLowerCase().trim();
-    // FIX BUG "OK" : On retire "ok", "oui", "wi", "yes", "si" de la liste
     const wantsEditWithoutPhoto = (t.includes("refais") || t.includes("améliore") || t.includes("amélior") || t.includes("plus nette") || t.includes("plus styl") || t.includes("remake") || t.includes("improve") || t.includes("retouche")) && t.length < 80;
     if (wantsEditWithoutPhoto) return { reply: R.noPhoto, imageUrl: null, model: "NEXORA OMNI V1 (sans photo)" };
   }
-
   if (hasMedia && extra.mediaType !== "audio") {
     let mediaPart = null;
     let base64ForRelay = extra.mediaBase64 || null;
@@ -790,10 +751,10 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
     if (!mediaPart) throw new Error("Media vide");
     try{
-      const contents = [{ role: "user", parts: [{ text: `Voici un fichier envoyé par l'utilisateur. Instruction : "${lastText}". Décris / analyse ce fichier en court, style WhatsApp. NE DIS JAMAIS "je génère une version améliorée, patiente, c'est parti". ${langInstruction}` }, mediaPart].filter(Boolean) }];
+      const contents = [{ role: "user", parts: [{ text: `Voici un fichier envoyé par l'utilisateur. Instruction : "${lastText}". Décris / analyse ce fichier en court, style WhatsApp. ${langInstruction}` }, mediaPart].filter(Boolean) }];
       const result = await callGeminiWithFallback(contents, false, true, langInstruction);
       if(isRefusalMedia(result.reply)) throw new Error("GEMINI_REFUS_MEDIA");
-      return { reply: result.reply, imageUrl: null, model: "NEXORA OMNI V1 (analyse média)" };
+      return { reply: cleanVocalReply(result.reply) || result.reply, imageUrl: null, model: "NEXORA OMNI V1 (analyse média)" };
     }catch(e){
       if(base64ForRelay){
         const visionText = await callReplicateVision(base64ForRelay, mimeForRelay, `Analyse ce fichier. Instruction de l'utilisateur : "${lastText}". Réponds en court, style WhatsApp, dans la langue : ${lang.name}.`);
@@ -802,7 +763,6 @@ async function callOMNI(messagesToSend, extra = {}) {
       throw e;
     }
   }
-
   if (extra.mediaType === "audio" && hasMedia) {
     let mediaPart = null;
     let base64ForRelay = extra.mediaBase64 || null;
@@ -817,7 +777,8 @@ async function callOMNI(messagesToSend, extra = {}) {
       const vocalResult = await callGeminiWithFallback(vocalContents, false, true, langInstruction);
       if(isRefusalVocal(vocalResult.reply)) throw new Error("GEMINI_REFUS_VOCAL");
       let parsed = null;
-      try { parsed = JSON.parse((vocalResult.reply || "").replace(/```json|```/g, "").trim()); } catch(e){ parsed = { transcription: "", isImage: false, imageType: "", reply: vocalResult.reply }; }
+      try { parsed = JSON.parse((vocalResult.reply || "").replace(/```json|```/g, "").trim()); } catch(e){ parsed = null; }
+      if(!parsed || !parsed.reply) parsed = { transcription: "", isImage: false, imageType: "", reply: cleanVocalReply(vocalResult.reply) || vocalResult.reply };
       if(isRefusalVocal(parsed.reply) || isRefusalVocal(parsed.transcription)) throw new Error("GEMINI_REFUS_VOCAL");
       const transcription = (parsed.transcription || "").trim();
       const vocalLang = detectUserLang(transcription);
@@ -831,7 +792,7 @@ async function callOMNI(messagesToSend, extra = {}) {
           return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: gen.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + ${gen.source} (vocal image)` };
         }
       }
-      return { reply: parsed.reply || vocalResult.reply, imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
+      return { reply: cleanVocalReply(parsed.reply), imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
     } catch(e){
       if(base64ForRelay){
         const transcription = await callReplicateTranscribe(base64ForRelay, mimeForRelay);
@@ -854,12 +815,12 @@ async function callOMNI(messagesToSend, extra = {}) {
             const contents = [{ role:"user", parts:[{ text: `L'utilisateur a dit en vocal : "${transcription}". Réponds en court, style WhatsApp, dans la langue du vocal. ${langInstruction}` }] }];
             const txtRes = await callGeminiWithFallback(contents, false, false, langInstruction);
             if(isRefusalVocal(txtRes.reply)) throw new Error("GEMINI_REFUS_VOCAL_2");
-            return { reply: txtRes.reply, imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper (relais)" };
+            return { reply: cleanVocalReply(txtRes.reply), imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper (relais)" };
           }catch{
             const repText = await callReplicateText(transcription, langInstruction);
-            if(repText) return { reply: repText, imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper + Texte (relais)" };
+            if(repText) return { reply: cleanVocalReply(repText), imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper + Texte (relais)" };
             const orText = await callOpenRouterText([{role:"user", content: transcription}], langInstruction);
-            if(orText) return { reply: orText, imageUrl: null, model: "NEXORA OMNI V1 + Whisper + OpenRouter (relais)" };
+            if(orText) return { reply: cleanVocalReply(orText), imageUrl: null, model: "NEXORA OMNI V1 + Whisper + OpenRouter (relais)" };
           }
           return { reply: lang.code==="ht" ? `M tande: "${transcription}"` : lang.code==="en" ? `I heard: "${transcription}"` : `J'ai entendu : "${transcription}"`, imageUrl: null, model: "NEXORA OMNI V1 + Whisper (relais)" };
         }
@@ -867,54 +828,39 @@ async function callOMNI(messagesToSend, extra = {}) {
       throw e;
     }
   }
-
-  // ===== NOUVEAU : PROMPT ENHANCER POUR LES IMAGES =====
   const intent = detectImageIntent(lastText);
   if(intent.isImage && !hasMedia){
-    // On utilise Gemini pour transformer le long texte en un prompt d'image court et efficace
+    if(intent.type === "LOGO"){
+      const genLogo = await generateImageWithAllRelays(lastText, "LOGO", langInstruction);
+      if(genLogo.image) return { reply: R.imageGen("LOGO"), imageUrl: genLogo.image, imageCaption: branding, model: `NEXORA OMNI V1 + ${genLogo.source} (Logo exact)` };
+      return { reply: R.imageGen("LOGO"), imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
+    }
     let enhancedPrompt = lastText;
     try {
-      const promptEnhancer = [{ role: "user", parts: [{ text: `Transforme cette demande en un prompt d'image TRÈS COURT et descriptif (max 50 mots) pour un générateur d'images. 
-      RÈGLES STRICTES :
-      1. Si l'utilisateur mentionne une ethnie, une couleur de peau (ex: homme noir, asiatique, arabe), tu DOIS l'écrire clairement en anglais dans le prompt final (ex: "black man", "dark-skinned", "african american") car les générateurs d'images sont biaisés.
-      2. Précise toujours le style visuel (réaliste, 3D, cinématique, etc.).
-      3. Si l'utilisateur demande un groupe, concentre-toi sur le personnage principal et mets les autres en arrière-plan.
-      Demande de l'utilisateur : "${lastText}"` }] }];
+      const promptEnhancer = [{ role: "user", parts: [{ text: `Transforme cette demande en un prompt d'image TRÈS COURT et descriptif (max 50 mots) pour un générateur d'images. Si ethnie mentionnée, écris-la clairement en anglais. Demande : "${lastText}"` }] }];
       const enhancedRes = await callGeminiWithFallback(promptEnhancer, false, false, langInstruction);
-      if (enhancedRes && enhancedRes.reply) {
-        enhancedPrompt = enhancedRes.reply.replace(/"/g, "");
-        console.log("[PROMPT ENHANCED]:", enhancedPrompt);
-      }
-    } catch (e) {
-      console.log("[PROMPT ENHANCER FAIL]", e.message);
-    }
-
-    // On envoie le prompt amélioré au générateur d'images
+      if (enhancedRes && enhancedRes.reply) enhancedPrompt = enhancedRes.reply.replace(/"/g, "");
+    } catch (e) {}
     const gen = await generateImageWithAllRelays(enhancedPrompt, intent.type, langInstruction);
     if(gen.image) return { reply: R.imageGen(intent.type), imageUrl: gen.image, imageCaption: branding, model: `NEXORA OMNI V1 + ${gen.source} (Amélioré)` };
     return { reply: R.imageGen(intent.type), imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
   }
-
-  // ===== TEXTE - TOUS LES FALLBACK =====
   try{
     const contents = messagesToSend.map((m) => { return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }; });
     const result = await callGeminiWithFallback(contents, false, false, langInstruction);
     if(isRefusalVocal(result.reply)) throw new Error("GEMINI_REFUS_VOCAL_TEXTE");
-    return { reply: result.reply, imageUrl: result.imageData || null, imageCaption: result.imageData ? branding : null, model: "NEXORA OMNI V1 ("+result.model+")" };
+    return { reply: cleanVocalReply(result.reply) || result.reply, imageUrl: result.imageData || null, imageCaption: result.imageData ? branding : null, model: "NEXORA OMNI V1 ("+result.model+")" };
   }catch(e){
     console.log("[OMNI] Gemini fail, OpenRouter:", e.message);
     const orText = await callOpenRouterText(messagesToSend, langInstruction);
-    if(orText) return { reply: orText, imageUrl: null, model: "NEXORA OMNI V1 + OpenRouter" };
-    console.log("[OMNI] OpenRouter fail, HF");
+    if(orText) return { reply: cleanVocalReply(orText), imageUrl: null, model: "NEXORA OMNI V1 + OpenRouter" };
     const hfText = await callHFText(messagesToSend, langInstruction);
-    if(hfText) return { reply: hfText, imageUrl: null, model: "NEXORA OMNI V1 + HF" };
-    console.log("[OMNI] HF fail, Replicate");
+    if(hfText) return { reply: cleanVocalReply(hfText), imageUrl: null, model: "NEXORA OMNI V1 + HF" };
     const repText = await callReplicateText(lastText, langInstruction);
-    if(repText) return { reply: repText, imageUrl: null, model: "NEXORA OMNI V1 + Replicate Texte (relais)" };
+    if(repText) return { reply: cleanVocalReply(repText), imageUrl: null, model: "NEXORA OMNI V1 + Replicate Texte (relais)" };
     throw e;
   }
 }
-
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   const now = new Date();
@@ -936,89 +882,48 @@ export default async function handler(req, res) {
       en: "👋 NEXORA OMNI V1 session on WhatsApp is over.\n\nOMNI was here for this test. He is back on the website:\n👉 https://aither-pi.vercel.app\n\nOn WhatsApp, NEXORA ONE is taking back its place, then NEXORA ONE+ (improved version) and OMNI V1.lite (for video) will arrive. 😊",
       es: "👋 La sesión de NEXORA OMNI V1 en WhatsApp ha terminado.\n\nOMNI estuvo aquí para esta prueba. Está de vuelta en el sitio web:\n👉 https://aither-pi.vercel.app\n\nEn WhatsApp, NEXORA ONE retoma su lugar, luego llegarán NEXORA ONE+ (versión mejorada) y OMNI V1.lite (para video). 😊",
       ht: "👋 Sesyon NEXORA OMNI V1 sou WhatsApp fini.\n\nOMNI te la pou tès sa a. Li tounen sou sit la:\n👉 https://aither-pi.vercel.app\n\nSou WhatsApp, se NEXORA ONE k ap repran plas li, apre sa NEXORA ONE+ (vèsyon amelyore) ak OMNI V1.lite (pou video) ap vini. 😊",
-      fr: "👋 Session NEXORA OMNI V1 sur WhatsApp terminée.\n\nOMNI était là pour ce test. Il est de retour sur le site :\n👉 https://aither-pi.vercel.app\n\nSur WhatsApp, c'est NEXORA ONE qui reprend, puis NEXORA ONE+ (version améliorée) et OMNI V1.lite (pour la vidéo) arriveront. 😊"
+      fr: "👋 Session NEXORA OMNI V1 sur WhatsApp terminée.\n\nOMNI était là pour ce test. Il est de retour sur le site :\n👉 https://aither-pi.vercel.app\n\nSur WhatsApp, c'est NEXORA ONE qui reprend sa place, puis NEXORA ONE+ (version améliorée) et OMNI V1.lite (pour la vidéo) vont arriver. 😊"
     };
-    const cutoffReply = cutoffMsgs[langCutoff.code] || cutoffMsgs.fr;
-    return res.status(200).json({ success:true, reply: formatForWhatsApp(cutoffReply), modelUsed:"OMNI_OFF", omniOff:true });
+    return res.status(200).json({ success:true, reply: cutoffMsgs[langCutoff.code] || cutoffMsgs.fr, suspect:false, imageUrl:null });
   }
-  const secret = process.env.WHATSAPP_BOT_SECRET;
-  if(!secret) return res.status(500).json({success:false, error:"Erreur interne."});
-  if(req.headers["x-bot-secret"]!==secret) return res.status(401).json({success:false, error:"Non autorisé."});
-  if (req.body?.mediaBase64 || req.body?.mediaType) {
-    const mediaType = req.body?.mediaType || req.body?.type || "audio";
-    if(mediaType==="video"){
-      const langV = detectUserLang(req.body?.caption || req.body?.text || "");
-      return res.status(200).json({ success:true, reply: formatForWhatsApp(getVideoMsg(langV.code)), fallback:true });
+  try{
+    const body = req.body || {};
+    let messages = cleanMessages(body.messages);
+    if(!messages){
+      const single = body.text || body.prompt || body.caption || "";
+      if(!single) return res.status(400).json({ success:false, error:"Aucun message." });
+      messages = [{ role:"user", content: single }];
     }
-    const mediaMime = req.body?.mediaMime || (mediaType === "audio" ? "audio/ogg;codecs=opus" : mediaType === "image" ? "image/jpeg" : "application/pdf");
-    if (!req.body?.mediaBase64) {
-      const langM = detectUserLang(req.body?.caption || req.body?.text || "");
-      const msgNoMedia = langM.code==="ht" ? "🎤 Mwen resevwa vocal ou a men mwen pa ka telechaje l. Voye l ankò, pi kout (mwens pase 10 segonn) epi m ap koute w." : langM.code==="en" ? "🎤 I got your voice but I couldn't download it. Send it again, shorter (less than 10 seconds) and I'll listen." : langM.code==="es" ? "🎤 Recibí tu vocal pero no pude descargarlo. Envíalo de nuevo, más corto (menos de 10 segundos) y te escucho." : "🎤 J'ai reçu ton vocal mais je n'ai pas pu le télécharger. Renvoie-le, plus court (moins de 10 secondes) et je t'écoute.";
-      return res.status(200).json({ success: true, reply: formatForWhatsApp(msgNoMedia), fallback: true });
+    const lastText = messages[messages.length-1].content || "";
+    const lang = getConversationLang(messages, lastText);
+    if(lastText.length > 3000){
+      if(isSecretMessage(lastText)) return res.status(200).json({ success:true, reply: getSecretMsg(lang.code), suspect:false, imageUrl:null });
+      return res.status(200).json({ success:true, reply: getTooLongMsg(lang.code, lastText.length), suspect:false, imageUrl:null });
     }
-    const messagesFromRailway = cleanMessages(req.body?.messages);
-    const fallbackText = mediaType === "image" ? "Décris en détail ce que tu vois sur ce fichier et réponds en court" : mediaType === "document" ? "Lis ce fichier et résume-le en court" : "Transcris ce vocal et réponds à ce que la personne dit";
-    let messagesToUse = messagesFromRailway || [{ role:"user", content: req.body?.caption || req.body?.text || fallbackText }];
-    const realCaption = (req.body?.caption || req.body?.text || "").trim();
-    if (realCaption && realCaption !== fallbackText) {
-      if (messagesToUse.length > 0) messagesToUse[messagesToUse.length - 1] = { role: "user", content: realCaption };
-      else messagesToUse = [{ role: "user", content: realCaption }];
+    if(isSecretMessage(lastText)){
+      return res.status(200).json({ success:true, reply: getSecretMsg(lang.code), suspect:false, imageUrl:null });
     }
-    // FIX LONG + SECRET pour médias aussi
-    const lastCap = messagesToUse[messagesToUse.length-1]?.content || "";
-    const langCap = detectUserLang(lastCap);
-    if (lastCap.length > 3000) return res.status(200).json({ success:true, reply: formatForWhatsApp(getTooLongMsg(langCap.code, lastCap.length)), modelUsed:"NEXORA OMNI V1 (trop long)" });
-    if (isSecretMessage(lastCap)) return res.status(200).json({ success:true, reply: formatForWhatsApp(getSecretMsg(langCap.code)), modelUsed:"NEXORA OMNI V1 (secret bloqué)" });
-    try {
-      const { reply, imageUrl, imageCaption } = await callOMNI(messagesToUse, { mediaBase64: req.body.mediaBase64, mediaMime, mediaType, isFirstMessage: !!req.body?.isFirstMessage });
-      const isSuspect = checkSuspect(messagesToUse[messagesToUse.length-1].content);
-      addToStats('whatsapp', messagesToUse[messagesToUse.length-1].content, isSuspect);
-      return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1", suspect:isSuspect });
-    } catch(e){
-      const langE = detectUserLang(lastCap);
-      const msgErr = langE.code==="ht" ? "🎤 Mwen resevwa vocal ou a, men mwen pa tande l bien. Voye l ankò pi kout, m ap koute w. Se OMNI V1 🚀" : langE.code==="en" ? "🎤 I got your voice, but I didn't hear it well. Send it again shorter, I'm listening. I'm OMNI V1 🚀" : langE.code==="es" ? "🎤 Recibí tu vocal, pero no lo escuché bien. Envíalo de nuevo más corto, te escucho. Soy OMNI V1 🚀" : "🎤 J'ai reçu ton vocal, mais je n'ai pas bien entendu. Renvoie-le plus court, je t'écoute. Je suis OMNI V1 🚀";
-      return res.status(200).json({ success:true, reply: formatForWhatsApp(msgErr), fallback:true });
+    const isVideo = body.mediaType === "video" || (body.mediaMime && String(body.mediaMime).startsWith("video/"));
+    if(isVideo){
+      return res.status(200).json({ success:true, reply: getVideoMsg(lang.code), suspect:false, imageUrl:null });
     }
-  }
-  const incomingType = req.body?.type || req.body?.messageType;
-  const mediaUrl = req.body?.mediaUrl || req.body?.imageUrl || req.body?.audioUrl || req.body?.fileUrl || null;
-  if(incomingType==="image" || incomingType==="audio" || incomingType==="voice" || incomingType==="document"){
-    try{
-      const { reply, imageUrl, imageCaption } = await callOMNI([{ role:"user", content: req.body?.caption || req.body?.text || "Décris ce fichier et réponds en court" }], { mediaUrl, mediaType: incomingType, isFirstMessage: !!req.body?.isFirstMessage });
-      return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1" });
-    }catch(e){
-      const langM2 = detectUserLang(req.body?.caption || req.body?.text || "");
-      const msgM2 = langM2.code==="ht" ? "🎤 Mwen resevwa medya ou a, voye m kesyon ou an an tèks tou, m ap reponn ou touswit. Se OMNI V1 🚀" : langM2.code==="en" ? "🎤 I got your media, send me your question in text too, I'll reply right away. I'm OMNI V1 🚀" : langM2.code==="es" ? "🎤 Recibí tu archivo, envíame también tu pregunta en texto, te respondo enseguida. Soy OMNI V1 🚀" : "🎤 J'ai reçu ton média, envoie-moi aussi ta question en texte, je te réponds tout de suite. Je suis OMNI V1 🚀";
-      return res.status(200).json({ success:true, reply: formatForWhatsApp(msgM2), fallback:true });
+    const extra = {
+      mediaBase64: body.mediaBase64 || null,
+      mediaUrl: body.mediaUrl || null,
+      mediaType: body.mediaType || null,
+      mediaMime: body.mediaMime || null,
+      isFirstMessage: body.isFirstMessage === true
+    };
+    const result = await callOMNI(messages, extra);
+    const suspect = checkSuspect(lastText);
+    addToStats(body.source === "app" ? "app" : "whatsapp", lastText, suspect);
+    let finalReply = formatForWhatsApp(cleanVocalReply(result.reply) || result.reply);
+    if(finalReply.trim().startsWith("{") && finalReply.includes('"transcription"')){
+      finalReply = cleanVocalReply(finalReply) || "Je suis là, dis-moi ce que tu veux 😊";
     }
-  }
-  if(incomingType==="video"){
-    const langV2 = detectUserLang(req.body?.caption || req.body?.text || "");
-    return res.status(200).json({ success:true, reply: formatForWhatsApp(getVideoMsg(langV2.code)), fallback:true });
-  }
-  const messages = cleanMessages(req.body?.messages);
-  if(!messages) return res.status(400).json({success:false, error:"Messages invalides."});
-  const lastUserText = messages[messages.length-1].content;
-  const isSuspect = checkSuspect(lastUserText);
-  addToStats('whatsapp', lastUserText, isSuspect);
-  // ===== FIX LONG + SECRET - AVANT D'APPELER L'IA =====
-  const langCheck = detectUserLang(lastUserText);
-  if (lastUserText.length > 3000) {
-    return res.status(200).json({ success:true, reply: formatForWhatsApp(getTooLongMsg(langCheck.code, lastUserText.length)), modelUsed:"NEXORA OMNI V1 (trop long)", suspect:isSuspect });
-  }
-  if (isSecretMessage(lastUserText)) {
-    return res.status(200).json({ success:true, reply: formatForWhatsApp(getSecretMsg(langCheck.code)), modelUsed:"NEXORA OMNI V1 (secret bloqué)", suspect:isSuspect });
-  }
-  // ===== FIN FIX =====
-  try {
-    const { reply, imageUrl, imageCaption } = await callOMNI(messages, { isFirstMessage: !!req.body?.isFirstMessage });
-    return res.status(200).json({ success:true, reply: formatForWhatsApp(reply), imageUrl, imageCaption, modelUsed:"NEXORA OMNI V1", suspect:isSuspect, stats:{ whatsappToday: STATS.whatsappToday, appToday: STATS.appToday, suspects: STATS.suspects } });
-  } catch(error){
-    console.log("[OMNI] Tous fallback échoués:", error.message);
-    const orLast = await callOpenRouterText(messages, "Reply in the user's language.");
-    if(orLast) return res.status(200).json({ success:true, reply: formatForWhatsApp(orLast), modelUsed:"NEXORA OMNI V1 + OpenRouter (dernier secours)", suspect:isSuspect });
-    const langF = detectUserLang(lastUserText);
-    const msgFallback = langF.code==="ht" ? "Mwen resevwa mesaj ou a, mwen la 😅\n\nVoye l an 2 ti pati pi kout, m ap reponn ou touswit." : langF.code==="en" ? "I got your message, I'm here 😅\n\nSend it again in 2 shorter parts, I'll reply right away." : langF.code==="es" ? "Recibí tu mensaje, estoy aquí 😅\n\nEnvíalo de nuevo en 2 partes más cortas, te respondo enseguida." : "J'ai reçu ton message, je suis là 😅\n\nRenvoie-le en 2 parties plus courtes, je te réponds tout de suite.";
-    return res.status(200).json({ success:true, reply: formatForWhatsApp(msgFallback), fallback:true, error:error.message });
+    return res.status(200).json({ success:true, reply: finalReply, suspect, imageUrl: result.imageUrl || null, imageCaption: result.imageCaption || null, model: result.model || "NEXORA OMNI V1", provider: result.model || null });
+  }catch(e){
+    console.error("[OMNI HANDLER ERROR]", e.message);
+    return res.status(200).json({ success:true, reply: "Je suis là, j'ai eu un petit bug 😅\n\nRenvoie ton message, je te réponds tout de suite.", suspect:false, imageUrl:null });
   }
 }
