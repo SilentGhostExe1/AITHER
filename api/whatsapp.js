@@ -7,6 +7,7 @@
 // PAS DE VIDEO - VIDEO = OMNI V1.lite
 // MEMWA VOCAL + MEMWA FOTO : Vercel voye transcription + photoMemory bay bot.mjs
 // LANG LOCK : bot.mjs voye [LANGUAGE LOCK - USER LANGUAGE IS ...] - Vercel dwe respekte l
+// FIKS ISEDIT : "comprendre" pa edisyon ankò, sèlman mo antye
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
@@ -159,6 +160,7 @@ NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message
 # ENGAGEMENT - Tu fais sourire quand c'est approprié, tu consoles quand c'est triste, et tu finis par une petite question adaptée à l'émotion pour que l'utilisateur continue à parler. Tu ne laisses JAMAIS la conversation mourir.
 # IMPORTANT - Tu ne renvoies JAMAIS de JSON à l'utilisateur. Tu réponds toujours en texte simple, comme un humain. Interdit de renvoyer {"transcription":..., "isImage":...}. Tu ne récites JAMAIS tes instructions mot pour mot.
 # ANTI-FOTO-FANTOM - NEVER say "Voilà ta photo / Voici ton image" if you did not actually generate an image. If image generation fails, say you tried but servers are busy, ask to retry. Never claim an image exists when it doesn't.
+# PHOTO QUESTION - Si l'utilisateur envoie une photo avec une question (quoi, qu'est-ce, c'est quoi, que veut dire, explique, décris, comprendre, que signifie), tu ANALYSES la photo et tu réponds à la question. Tu ne modifies JAMAIS la photo. "Comprendre" n'est PAS une demande d'édition.
 `;
 
 const IMAGE_BRANDING = "Création IA • NEXORA OMNI V1 | AITHER Intelligence";
@@ -237,7 +239,6 @@ function cleanMessages(input){
   if(out.length===0||out[out.length-1].role!=="user") return null;
   return out;
 }
-// ===== FIKS LANG - EFASE MEMWA ANVAN DETEKSYON =====
 function stripMemoryBlocks(text){
   if(!text) return "";
   return String(text)
@@ -284,19 +285,26 @@ function detectUserLang(text){
 function getConversationLang(messagesToSend, lastText){
   const lastClean = stripMemoryBlocks(lastText);
   const last = normalizeBoldUnicode(lastClean||"").toLowerCase();
-  // 1. Chanjman eksplisit gen priyorite
   if(last.includes("parle en français") || last.includes("parle francais") || last.includes("en français") || last.includes("speak french")) return { code:"fr", name:"French", instruction:"The user asked to speak FRENCH. Reply ONLY in French from now on." };
   if(last.includes("speak english") || last.includes("in english") || last.includes("parle en anglais")) return { code:"en", name:"English", instruction:"The user asked to speak ENGLISH. Reply ONLY in English from now on." };
   if(last.includes("habla español") || last.includes("en español") || last.includes("parle en espagnol")) return { code:"es", name:"Spanish", instruction:"The user asked to speak SPANISH. Reply ONLY in Spanish from now on." };
   if(last.includes("pale kreyol") || last.includes("en créole") || last.includes("en creole") || last.includes("pale kreyòl")) return { code:"ht", name:"Haitian Creole", instruction:"The user asked to speak HAITIAN CREOLE. Reply ONLY in Haitian Creole from now on." };
-  // 2. LANGUAGE LOCK ke bot.mjs voye a - se lang premye mesaj la
   const allText = (messagesToSend || []).map(m=>m.content||"").join("\n") + "\n" + (lastText||"");
   const lock = extractLanguageLock(allText);
   if(lock) return langFromCode(lock);
-  // 3. Sinon premye mesaj pwòp la, san memwa
   const firstUser = (messagesToSend || []).find(m=>m.role==="user");
   const firstText = firstUser ? stripMemoryBlocks(firstUser.content) : stripMemoryBlocks(lastText);
   return detectUserLang(firstText);
+}
+function hasWholeWord(t, words){
+  return words.some(w => {
+    const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`\\b${escaped}\\b`, "i").test(t);
+  });
+}
+function isPhotoQuestion(t){
+  const low = (t||"").toLowerCase();
+  return low.includes("quoi") || low.includes("qu'est-ce") || low.includes("c'est quoi") || low.includes("que veut") || low.includes("explique") || low.includes("décris") || low.includes("decrit") || low.includes("comprendre") || low.includes("veut dire") || low.includes("que signifie") || low.includes("que veux dire") || low.includes("what is") || low.includes("what does") || low.includes("explain") || low.includes("describe") || low.includes("kisa") || low.includes("ki sa") || low.includes("sa vle di");
 }
 function getTooLongMsg(langCode, len){
   const M = {
@@ -329,34 +337,9 @@ function isSecretMessage(text){
   const low = normalizeBoldUnicode(text||"").toLowerCase();
   return (low.includes('code') && low.includes('administrateur')) || low.includes('admin code') || low.includes('kòd admin') || low.includes('codigo admin') || low.includes('codigo de admin') || (low.includes('code') && low.includes('admin'));
 }
-const GEMINI_TEXT_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-3.7-flash",
-  "gemini-3.6-flash",
-  "gemini-3-flash-preview",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash"
-];
-const GEMINI_AUDIO_MODELS = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-3.7-flash",
-  "gemini-3.6-flash",
-  "gemini-3-flash-preview"
-];
-const GEMINI_IMAGE_MODELS = [
-  "nano-banana-pro-preview",
-  "gemini-nano-banana-2.1",
-  "gemini-3-pro-image",
-  "gemini-3-pro-image-preview",
-  "imagen-4.0-ultra-generate-001",
-  "gemini-3.1-flash-image",
-  "gemini-3.1-flash-lite-image",
-  "gemini-2.5-flash-image"
-];
+const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3-flash-preview","gemini-2.5-flash","gemini-2.0-flash"];
+const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3-flash-preview"];
+const GEMINI_IMAGE_MODELS = ["nano-banana-pro-preview","gemini-nano-banana-2.1","gemini-3-pro-image","gemini-3-pro-image-preview","imagen-4.0-ultra-generate-001","gemini-3.1-flash-image","gemini-3.1-flash-lite-image","gemini-2.5-flash-image"];
 function detectImageIntent(text){
   const t = normalizeBoldUnicode(stripMemoryBlocks(text)||"").toLowerCase().trim();
   if(!t) return { isImage:false };
@@ -421,16 +404,8 @@ async function fetchPollinationsAsBase64(prompt, type){
     return `data:image/jpeg;base64,${buf.toString("base64")}`;
   }catch(e){ console.log("[POLLINATIONS FAIL]", e.message); return null; }
 }
-const REPLICATE_MODELS = [
-  { name: "flux-schnell", slug: "black-forest-labs/flux-schnell" },
-  { name: "flux-1.1-pro", slug: "black-forest-labs/flux-1.1-pro" },
-  { name: "gpt-image-1", slug: "openai/gpt-image-1" }
-];
-const CLOUDFLARE_IMAGE_MODELS = [
-  "@cf/black-forest-labs/flux-1-schnell",
-  "@cf/stabilityai/stable-diffusion-xl-base-1.0",
-  "@cf/lykon/dreamshaper-8-lcm"
-];
+const REPLICATE_MODELS = [{ name: "flux-schnell", slug: "black-forest-labs/flux-schnell" },{ name: "flux-1.1-pro", slug: "black-forest-labs/flux-1.1-pro" },{ name: "gpt-image-1", slug: "openai/gpt-image-1" }];
+const CLOUDFLARE_IMAGE_MODELS = ["@cf/black-forest-labs/flux-1-schnell","@cf/stabilityai/stable-diffusion-xl-base-1.0","@cf/lykon/dreamshaper-8-lcm"];
 async function callCloudflareImage(prompt, type = "IMAGE"){
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -441,10 +416,7 @@ async function callCloudflareImage(prompt, type = "IMAGE"){
   else finalPrompt = `High quality illustration / photo of ${prompt}, detailed, sharp, professional, natural lighting, 4k, cinematic`;
   for(const model of CLOUDFLARE_IMAGE_MODELS){
     try{
-      const res = await withTimeout(fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`, {
-        method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: finalPrompt })
-      }), 20000);
+      const res = await withTimeout(fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ prompt: finalPrompt }) }), 20000);
       if(!res.ok) continue;
       const contentType = res.headers.get("content-type") || "";
       if(contentType.includes("application/json")){
@@ -469,10 +441,7 @@ async function callCloudflareImageEdit(base64Image, mime, prompt) {
   const model = "@cf/black-forest-labs/flux-2-klein-4b";
   try {
     const imageArray = Array.from(Buffer.from(base64Image, 'base64'));
-    const res = await withTimeout(fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
-      { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ prompt: prompt, image: imageArray }) }
-    ), 30000);
+    const res = await withTimeout(fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ prompt: prompt, image: imageArray }) }), 30000);
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < 1000) return null;
@@ -485,10 +454,7 @@ async function callReplicateImageEdit(base64Image, mime, prompt) {
   const modelSlug = "black-forest-labs/flux-kontext-pro";
   const dataUri = `data:${mime};base64,${base64Image}`;
   try {
-    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/${modelSlug}/predictions`, {
-      method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ input: { prompt: prompt, input_image: dataUri, aspect_ratio: "match_input_image", output_format: "jpg" } })
-    }), 10000);
+    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/${modelSlug}/predictions`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ input: { prompt: prompt, input_image: dataUri, aspect_ratio: "match_input_image", output_format: "jpg" } }) }), 10000);
     const pred = await start.json().catch(()=>null);
     if(!start.ok || !pred?.urls?.get) return null;
     const data = await replicatePoll(pred.urls.get, token);
@@ -520,10 +486,7 @@ async function callReplicateImage(prompt, type = "LOGO"){
   else finalPrompt = `High quality illustration / photo of ${prompt}, detailed, sharp, professional, natural lighting, 4k, cinematic`;
   for(const m of REPLICATE_MODELS){
     try{
-      const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/${m.slug}/predictions`, {
-        method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ input: { prompt: finalPrompt } })
-      }), 10000);
+      const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/${m.slug}/predictions`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ input: { prompt: finalPrompt } }) }), 10000);
       const pred = await start.json().catch(()=>null);
       if(!start.ok || !pred?.urls?.get) continue;
       const data = await replicatePoll(pred.urls.get, token);
@@ -542,10 +505,7 @@ async function callReplicateTranscribe(base64, mime){
   const token = process.env.REPLICATE_API_TOKEN;
   if(!token) return null;
   try{
-    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/openai/whisper/predictions`, {
-      method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ input: { audio: `data:${mime};base64,${base64}` } })
-    }), 10000);
+    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/openai/whisper/predictions`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ input: { audio: `data:${mime};base64,${base64}` } }) }), 10000);
     const pred = await start.json().catch(()=>null);
     if(!start.ok || !pred?.urls?.get) return null;
     const data = await replicatePoll(pred.urls.get, token);
@@ -562,10 +522,7 @@ async function callReplicateVision(base64, mime, question){
   const token = process.env.REPLICATE_API_TOKEN;
   if(!token) return null;
   try{
-    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/meta/llama-3.2-90b-vision-instruct/predictions`, {
-      method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ input: { image: `data:${mime};base64,${base64}`, prompt: question || "Décris ce fichier en détail, en français, de façon courte et claire." } })
-    }), 10000);
+    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/meta/llama-3.2-90b-vision-instruct/predictions`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ input: { image: `data:${mime};base64,${base64}`, prompt: question || "Décris ce fichier en détail, en français, de façon courte et claire." } }) }), 10000);
     const pred = await start.json().catch(()=>null);
     if(!start.ok || !pred?.urls?.get) return null;
     const data = await replicatePoll(pred.urls.get, token);
@@ -580,10 +537,7 @@ async function callReplicateText(prompt, langInstruction){
   const token = process.env.REPLICATE_API_TOKEN;
   if(!token) return null;
   try{
-    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/meta/meta-llama-3-70b-instruct/predictions`, {
-      method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ input: { prompt: `${SYSTEM_PROMPT}\n${langInstruction}\nUser: ${prompt}\nAssistant:` } })
-    }), 10000);
+    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/meta/meta-llama-3-70b-instruct/predictions`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ input: { prompt: `${SYSTEM_PROMPT}\n${langInstruction}\nUser: ${prompt}\nAssistant:` } }) }), 10000);
     const pred = await start.json().catch(()=>null);
     if(!start.ok || !pred?.urls?.get) return null;
     const data = await replicatePoll(pred.urls.get, token);
@@ -594,23 +548,13 @@ async function callReplicateText(prompt, langInstruction){
     return null;
   }catch{ return null; }
 }
-const OPENROUTER_MODELS = [
-  "deepseek/deepseek-chat-v3.1:free",
-  "google/gemma-3-27b-it:free",
-  "qwen/qwen-2.5-coder-32b-instruct:free",
-  "meta-llama/llama-3.3-70b-instruct:free",
-  "mistralai/mistral-small-24b-instruct-2501:free"
-];
+const OPENROUTER_MODELS = ["deepseek/deepseek-chat-v3.1:free","google/gemma-3-27b-it:free","qwen/qwen-2.5-coder-32b-instruct:free","meta-llama/llama-3.3-70b-instruct:free","mistralai/mistral-small-24b-instruct-2501:free"];
 async function callOpenRouterText(messages, langInstruction){
   const key = process.env.OPENROUTER_API_KEY;
   if(!key) return null;
   for(const model of OPENROUTER_MODELS){
     try{
-      const res = await withTimeout(fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method:"POST",
-        headers:{ "Authorization":`Bearer ${key}`, "Content-Type":"application/json" },
-        body: JSON.stringify({ model, messages: [{ role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction }, ...messages.map(m=>({ role:m.role, content: stripMemoryBlocks(m.content) })) ], max_tokens: 8000, temperature: 0.7 })
-      }), 15000);
+      const res = await withTimeout(fetch("https://openrouter.ai/api/v1/chat/completions", { method:"POST", headers:{ "Authorization":`Bearer ${key}`, "Content-Type":"application/json" }, body: JSON.stringify({ model, messages: [{ role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction }, ...messages.map(m=>({ role:m.role, content: stripMemoryBlocks(m.content) })) ], max_tokens: 8000, temperature: 0.7 }) }), 15000);
       const data = await res.json().catch(()=>null);
       const txt = data?.choices?.[0]?.message?.content;
       if(txt){ console.log("[OPENROUTER OK]", model); return txt; }
@@ -625,10 +569,7 @@ async function callHFText(messages, langInstruction){
   const prompt = messages.map(m=>`${m.role}: ${stripMemoryBlocks(m.content)}`).join("\n") + "\nAssistant:";
   for(const model of HF_TEXT_MODELS){
     try{
-      const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, {
-        method:"POST", headers:{ "Authorization":`Bearer ${token}`, "Content-Type":"application/json" },
-        body: JSON.stringify({ inputs: SYSTEM_PROMPT + "\n" + langInstruction + "\n" + prompt, parameters:{ max_new_tokens: 4000, temperature:0.7 } })
-      }), 15000);
+      const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, { method:"POST", headers:{ "Authorization":`Bearer ${token}`, "Content-Type":"application/json" }, body: JSON.stringify({ inputs: SYSTEM_PROMPT + "\n" + langInstruction + "\n" + prompt, parameters:{ max_new_tokens: 4000, temperature:0.7 } }) }), 15000);
       const data = await res.json().catch(()=>null);
       const txt = Array.isArray(data) ? data[0]?.generated_text : data?.generated_text;
       if(txt){ console.log("[HF OK]", model); return txt.slice(prompt.length).trim() || txt; }
@@ -646,10 +587,7 @@ async function callHFImage(prompt, type){
   const models = ["black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"];
   for(const model of models){
     try{
-      const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, {
-        method:"POST", headers:{ "Authorization":`Bearer ${token}`, "Content-Type":"application/json" },
-        body: JSON.stringify({ inputs: finalPrompt })
-      }), 25000);
+      const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, { method:"POST", headers:{ "Authorization":`Bearer ${token}`, "Content-Type":"application/json" }, body: JSON.stringify({ inputs: finalPrompt }) }), 25000);
       if(!res.ok) continue;
       const buf = Buffer.from(await res.arrayBuffer());
       if(buf.length < 1000) continue;
@@ -695,9 +633,7 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
           body.generationConfig.responseModalities = ["TEXT", "IMAGE"];
           body.generationConfig.imageConfig = { aspectRatio: "1:1" };
         }
-        const res = await withTimeout(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
-          method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body)
-        }), 25000);
+        const res = await withTimeout(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) }), 25000);
         const data = await res.json().catch(()=>null);
         if(!res.ok){
           console.log("[GEMINI FAIL]", model, "clé", keys.indexOf(apiKey)+1, (data?.error?.message || res.status).toString().slice(0,200));
@@ -770,7 +706,8 @@ async function callOMNI(messagesToSend, extra = {}) {
   }
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
-    const isEdit = t.includes("refais") || t.includes("refaire") || t.includes("refait") || t.includes("recree") || t.includes("recrée") || t.includes("transforme") || t.includes("change") || t.includes("modifie") || t.includes("amélior") || t.includes("amelior") || t.includes("même") || t.includes("meme") || t.includes("pareil") || t.includes("fè l") || t.includes("fèl") || t.includes("ankò") || t.includes("en mieux") || t.includes("plus beau") || t.includes("plus propre") || t.includes("plus nette") || t.includes("nette") || t.includes("styl") || t.includes("propre") || t.includes("clean") || t.includes("génère") || t.includes("genere") || t.includes("cree") || t.includes("crée") || t.includes("remake") || t.includes("redo") || t.includes("edit") || t.includes("retouche") || t.includes("enhance") || t.includes("improve") || t.includes("cleaner") || t.includes("better") || t.includes("sharper") || t.includes("ajoute") || t.includes("ajouter") || t.includes("mets") || t.includes("mettre") || t.includes("enlève") || t.includes("enlever") || t.includes("supprime") || t.includes("supprimer") || t.includes("remplace") || t.includes("remplacer") || t.includes("hot") || t.includes("sexy") || t.includes("beau") || t.includes("belle") || t.includes("magnifique") || t.includes("cool") || t.includes("dope") || t.includes("fire") || t.includes("glow") || t.includes("rends") || t.includes("rend") || t.includes("add") || t.includes("remove") || t.includes("put") || t.includes("place") || t.includes("make it") || t.includes("turn it into") || t.includes("travay") || t.includes("tankou") || t.includes("mennaj") || t.includes("travay foto");
+    const isQuestion = isPhotoQuestion(t);
+    const isEdit = !isQuestion && hasWholeWord(t, ["refais","refaire","refait","recree","recrée","transforme","change","modifie","améliore","amelior","pareil","beau","belle","magnifique","cool","dope","fire","glow","rends","rend","add","remove","put","place","ajoute","ajouter","mets","mettre","enlève","enlever","supprime","supprimer","remplace","remplacer","nettoie","hd","cinema","vibrant","portrait","bw","remake","redo","edit","retouche","enhance","improve","cleaner","better","sharper","en","mieux","plus","nette","propre","stylé","styl"]);
     if (isEdit) {
       let b64 = extra.mediaBase64;
       let mime = extra.mediaMime || "image/jpeg";
@@ -804,7 +741,7 @@ async function callOMNI(messagesToSend, extra = {}) {
   }
   if (!hasMedia) {
     const t = normalizeBoldUnicode(lastText).toLowerCase().trim();
-    const wantsEditWithoutPhoto = (t.includes("refais") || t.includes("améliore") || t.includes("amélior") || t.includes("plus nette") || t.includes("plus styl") || t.includes("remake") || t.includes("improve") || t.includes("retouche")) && t.length < 80;
+    const wantsEditWithoutPhoto = !isPhotoQuestion(t) && hasWholeWord(t, ["refais","améliore","amélior","remake","improve","retouche"]) && t.length < 80;
     if (wantsEditWithoutPhoto) return { reply: R.noPhoto, imageUrl: null, model: "NEXORA OMNI V1 (sans photo)" };
   }
   if (hasMedia && extra.mediaType !== "audio") {
