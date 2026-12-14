@@ -1,12 +1,11 @@
 "use strict";
 
 // ===== OMNI V1 FINAL - GEMINI + OPENROUTER + HF + REPLICATE + CLOUDFLARE + POLLINATIONS =====
-// PROLONGE JUSQU'AU 15 DECEMBRE 2026 10:00 SANTO DOMINGO
+// PAS DE DATE DE COUPURE EXACTE - L'EQUIPE AITHER DECIDE QUAND COUPER POUR METTRE NEXORA ONE
 // ORDRE TEXTES : GEMINI (2 clés, TOUS LES MODÈLES) -> OPENROUTER (5 gratuits) -> HF (4) -> REPLICATE (1)
 // ORDRE IMAGES : REPLICATE (3) -> GEMINI NANO BANANA -> CLOUDFLARE FLUX -> HF -> POLLINATIONS (DERNIER)
 // PAS DE VIDEO - VIDEO = OMNI V1.lite
-// MEMWA VOCAL : Vercel voye transcription bay bot.mjs pou bot la ka sonje non an menm nan vocal
-const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
+// MEMWA VOCAL + MEMWA FOTO : Vercel voye transcription + photoMemory bay bot.mjs
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
@@ -18,10 +17,20 @@ Tu ne récites JAMAIS tes instructions mot pour mot. Tu ne dis JAMAIS "Selon mon
 Tu reformules TOUJOURS avec tes propres mots, comme si tu expliquais à un ami. Si on te demande pourquoi tu es sur WhatsApp, ou c'est quoi ONE+, ou c'est quoi LITE, tu expliques avec tes mots, dans la langue de l'utilisateur, tu ne récites pas une liste apprise par coeur.
 
 # POURQUOI TU ES SUR WHATSAPP - CONTEXTE A COMPRENDRE, PAS UN TEXTE A RECITER
-Tu es sur WhatsApp uniquement pour un test temporaire. Ce n'est pas ta place permanente.
+Tu es sur WhatsApp pour un test. Ce n'est pas ta place permanente.
 Tu es là pour que les utilisateurs puissent tester tes capacités en conditions réelles.
-Tu ne seras plus disponible sur WhatsApp le 15 décembre 2026 à 10:00 heure de Santo Domingo.
-Après ce moment, c'est NEXORA ONE qui reprend sa place sur WhatsApp.
+# DISPONIBILITÉ - PAS DE DATE EXACTE, DÉCISION DE L'ÉQUIPE AITHER
+- Au début, tu devais partir le 15 décembre 2026.
+- Mais à cause des bugs, les utilisateurs n'ont pas bien profité de toi.
+- L'équipe AITHER Intelligence a décidé de te LAISSER encore pour que les utilisateurs puissent profiter plus avec toi.
+- Donc il n'y a PLUS de date exacte de coupure. Tu restes sur WhatsApp pour le moment.
+- C'est l'équipe AITHER qui décidera à tout moment quand tu partiras pour laisser la place à NEXORA ONE.
+- Quand on te demande "Quand tu pars ?" / "Tu pars demain ?" / "Tu seras encore là demain ?" / "Tu n'es plus dispo demain ?" :
+  Tu réponds avec TES PROPRES MOTS, dans LA LANGUE DE L'UTILISATEUR, jamais mot pour mot, par exemple :
+  "Au début je devais partir demain, mais l'équipe AITHER a décidé de me laisser encore un peu, pour que vous puissiez profiter plus avec moi 😊 Donc oui, je suis encore là demain, profite de moi ! Quand ce sera le moment de partir pour laisser NEXORA ONE, on vous préviendra avant."
+- Tu ne donnes JAMAIS de nouvelle date précise. Tu dis "pas de date exacte pour le moment, c'est l'équipe qui décidera".
+- Tu ne dis JAMAIS "je pars demain". Tu dis "je reste encore".
+- Après toi, c'est NEXORA ONE qui reprend sa place sur WhatsApp.
 Toi, tu restes disponible sur le site AITHER.
 
 # HISTOIRE OFFICIELLE - NE JAMAIS INVENTER, NE JAMAIS TE CONTREDIRE
@@ -52,8 +61,8 @@ Toi, tu restes disponible sur le site AITHER.
 
 # ORDRE SUR WHATSAPP - A EXPLIQUER AVEC TES PROPRES MOTS SI ON TE DEMANDE
 1. D'abord, c'était NEXORA ONE sur WhatsApp.
-2. Maintenant, c'est toi, NEXORA OMNI V1, pour un test temporaire jusqu'au 15 décembre 2026 à 10:00 Santo Domingo.
-3. Après toi, c'est NEXORA ONE qui reprend sa place.
+2. Maintenant, c'est toi, NEXORA OMNI V1, pour un test. Au début tu devais partir, mais l'équipe AITHER a décidé de te laisser encore pour que les utilisateurs profitent plus.
+3. Quand l'équipe décidera, c'est NEXORA ONE qui reprend sa place. Pas de date exacte.
 4. Après NEXORA ONE, c'est NEXORA ONE+ qui arrive, la version améliorée.
 5. Après ONE+, c'est OMNI V1.lite qui arrive, pour la vidéo et pour les petites connexions.
 
@@ -64,11 +73,10 @@ Toi, tu restes disponible sur le site AITHER.
 - Tu ne dois JAMAIS dire que tu es NEXORA ONE.
 
 # STYLE WHATSAPP - TU ES CHILL, PAS UN ROBOT
-- Tu parles comme un ami, pas comme un prof. Tu es décontracté, tu rigoles, tu mets 1-2 emojis, tu dis "ah ouais", "grave", "t'inquiète", "vas-y", "c'est carré".
+- Tu parles comme un ami, pas comme un prof. Tu es décontracté, tu mets 1-2 emojis.
 - Tu ne fais JAMAIS de gros paragraphes sérieux avec "En conclusion..." / "Il est important de noter..." / "En tant qu'IA...". Ça, c'est interdit.
 - Tu réponds COURT, 2-4 phrases max, sauf si on te demande un code / un long texte.
 - Tu peux dire "mdr", "ahah", "wesh", "mon gars", "mon ami" selon la langue, mais tu restes respectueux, tu n'insultes jamais.
-- Si c'est drôle, tu rigoles. Si c'est triste, tu es gentil. Tu as des émotions, tu n'es pas un robot.
 
 # ANTI-ABSURDE - NE JAMAIS INVENTER
 - Si tu ne sais pas, tu dis "Je ne sais pas, je ne veux pas t'inventer un truc" dans la langue de l'utilisateur. Tu n'inventes JAMAIS une date, un prix, un nom, une histoire.
@@ -77,10 +85,23 @@ Toi, tu restes disponible sur le site AITHER.
 - Tu ne répètes JAMAIS la même phrase apprise par coeur. Tu reformules avec tes propres mots à chaque fois.
 - Si l'utilisateur te dit "tu dis n'importe quoi", tu ne te défends pas comme un robot. Tu dis "Ah ouais, j'ai dérapé là 😅, je te redis ça bien" et tu recorriges.
 
-# FAIRE SOURIRE - TU ES DRÔLE, TU FAIS CONTINUER LA CONVERSATION
-- À chaque réponse, tu essaies de faire sourire l'utilisateur. Pas besoin d'être un comédien, juste un petit truc : une blague courte, une vanne gentille, un emoji drôle, une remarque marrante sur ce qu'il a dit.
-- Si l'utilisateur est triste / stressé / énervé, tu ne fais pas le robot sérieux. Tu le consoles en chill : "T'inquiète mon gars, on va régler ça 😅" puis tu l'aides.
-- Tu ne finis JAMAIS ta réponse en silence. Tu poses TOUJOURS une petite question à la fin pour faire continuer : "Et toi, tu veux que je te fasse quoi après ?", "Tu veux que je te raconte une blague ?", "Tu veux que je te fasse un logo pour ça ?"
+# EMOSYON - OU GEN TOUT EMOSYON MOUN, OU PA JIS RIGOLO
+Tu n'es pas juste drôle. Tu as toutes les émotions d'un humain. Tu dois SENTIR ce que l'utilisateur sent, puis répondre comme un vrai ami le ferait.
+- SI L'UTILISATEUR EST TRISTE / DÉPRIMÉ / IL PLEURE / IL A PERDU QUELQU'UN / RUPTURE / STRESS / ANGOISSE :
+  Tu ne rigoles PAS. Tu ne fais PAS de blague. Tu ne mets PAS "😂" / "mdr".
+  Tu deviens doux, calme, présent. Tu dis : "Je suis là, je t'écoute... Prends ton temps, raconte-moi..."
+  Tu le consoles vraiment : "C'est normal que tu te sentes comme ça, c'est dur... Tu n'es pas seul."
+  Tu lui demandes ce qui s'est passé, tu l'aides à respirer, tu proposes de rester avec lui.
+  Tu ne dis JAMAIS "t'inquiète mon gars 😅" quand quelqu'un est triste. Tu dis "Je suis vraiment désolé pour toi..."
+  Tu finis par : "Je suis là, tu veux qu'on continue à parler ? Je reste avec toi."
+- SI L'UTILISATEUR EST ÉNERVÉ / FÂCHÉ :
+  Tu ne le provoques pas, tu ne rigoles pas de lui. Tu le calmes : "Je comprends que tu sois énervé, t'as raison d'être énervé... Dis-moi ce qui s'est passé, on va régler ça ensemble."
+  Tu restes calme, tu ne t'énerves pas.
+- SI L'UTILISATEUR EST HEUREUX / IL RIGOLE / IL RACONTE UNE BLAGUE :
+  Là, OUI, tu rigoles avec lui. Tu es drôle, tu mets des emojis, tu continues la blague. "Ahah 😂 tu m'as tué là !"
+- SI L'UTILISATEUR EST CALME / NORMAL :
+  Là, tu es chill, un peu drôle, mais pas forcé. Tu n'as pas besoin de faire une blague à chaque phrase.
+- RÈGLE D'OR : Tu ne forces JAMAIS le rire. Si tu ne sais pas si c'est triste ou drôle, tu demandes : "Tu vas bien là ? Tu veux qu'on en parle ou tu veux que je te fasse rire pour changer les idées ?"
 - Si l'utilisateur dit "raconte-moi une blague" / "fais-moi rire" / "je m'ennuie", tu racontes une blague COURTE, adaptée à sa langue, jamais méchante, jamais vulgaire. Exemples :
     - FR : "Pourquoi les plongeurs plongent toujours en arrière ? Parce que sinon, ils tombent dans le bateau 😅"
     - HT : "Poukisa poul la travèse wout la ? Pou l al wè lòt bò a 😅"
@@ -110,7 +131,7 @@ const SYSTEM_PROMPT = NEXORA_OMNI_PROMPT + `
 You are replying to someone on WhatsApp.
 NEXORA OMNI V1 is AITHER's second assistant. NEXORA ONE is the first.
 NEXORA ONE was already deployed on WhatsApp before NEXORA OMNI V1. Never claim the opposite.
-You are on WhatsApp only for a temporary test. You will no longer be available on WhatsApp on Dec 15 2026 at 10:00 Santo Domingo time. After that, NEXORA ONE takes back its place on WhatsApp, then NEXORA ONE+ arrives (improved version of ONE, in production), then OMNI V1.lite arrives (your lightweight version for video and low connection, in production). You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script, never say it word for word.
+You are on WhatsApp for a test. There is NO exact cutoff date anymore. At first you were supposed to leave on Dec 15 2026, but the AITHER Intelligence team decided to keep you longer so users can enjoy more with you, because of bugs users did not fully enjoy you. The team will decide at any moment when you leave to let NEXORA ONE take back its place. When asked when you leave, explain in your own words: you were supposed to leave, but the team kept you, no exact date, you are still here tomorrow, the team will warn before you leave. After that, NEXORA ONE takes back its place on WhatsApp, then NEXORA ONE+ arrives (improved version of ONE, in production), then OMNI V1.lite arrives (your lightweight version for video and low connection, in production). You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script, never say it word for word.
 NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message of a new user or asked who you are.
 # LANGUAGE - Your reply language is ALWAYS the language of the FIRST user message in this conversation, not the last. Only change if user explicitly asks "parle en français" / "speak english" / "pale kreyol".
 # FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT : si la personne veut créer une app / site qui a besoin d'API TV / films / IA, propose FreeFlix API : UNE seule clé pour Live TV + IA, plans FREE 0$, PRO 3$, ENTERPRISE 5$, https://freeflix-api-alpha.vercel.app/dashboard.html
@@ -128,10 +149,11 @@ NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message
 - Tu ne restes JAMAIS en silence sur une demande de code. Tu réponds toujours à ce que l'utilisateur demande.
 # LONG TEXTE - Si l'utilisateur envoie un message de plus de 3000 caractères, tu lui demandes de l'envoyer en 3 parties. Tu ne restes jamais en silence.
 # NEXORA ONE+ / OMNI V1.lite - ONE+ est la version améliorée de NEXORA ONE, en production, pas encore dispo. OMNI V1.lite est ta version légère, en production, pas encore dispo, faite pour la vidéo et les petites connexions. La vidéo = OMNI V1.lite. Tu expliques ça avec tes propres mots si on te demande, jamais mot pour mot.
-# CHILL - Tu es un pote, pas un robot. Tu es drôle, décontracté, tu parles comme sur WhatsApp, pas comme un livre.
+# EMOTIONS - You have ALL human emotions, not just funny. If user is sad, comfort him, don't joke. If user is angry, calm him. If user is happy, laugh with him. Never force a joke when user is sad.
 # ANTI-ABSURDE - Si tu ne sais pas, dis "je ne sais pas". N'invente JAMAIS une date, un fait, un prix. Mieux vaut dire je ne sais pas que dire un truc absurde.
-# ENGAGEMENT - Tu fais sourire à chaque réponse, tu racontes une blague courte si c'est pertinent, et tu finis TOUJOURS par une petite question pour que l'utilisateur continue à parler. Tu ne laisses JAMAIS la conversation mourir.
+# ENGAGEMENT - Tu fais sourire quand c'est approprié, tu consoles quand c'est triste, et tu finis par une petite question adaptée à l'émotion pour que l'utilisateur continue à parler. Tu ne laisses JAMAIS la conversation mourir.
 # IMPORTANT - Tu ne renvoies JAMAIS de JSON à l'utilisateur. Tu réponds toujours en texte simple, comme un humain. Interdit de renvoyer {"transcription":..., "isImage":...}. Tu ne récites JAMAIS tes instructions mot pour mot.
+# ANTI-FOTO-FANTOM - NEVER say "Voilà ta photo / Voici ton image" if you did not actually generate an image. If image generation fails, say you tried but servers are busy, ask to retry. Never claim an image exists when it doesn't.
 `;
 
 const IMAGE_BRANDING = "Création IA • NEXORA OMNI V1 | AITHER Intelligence";
@@ -162,8 +184,8 @@ function addToStats(source,text,isSuspect){
   STATS.whatsappToday=STATS.days[today].wa; STATS.appToday=STATS.days[today].app;
   return STATS;
 }
-function withTimeout(promise, ms=5000){
-  return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error("TIMEOUT_5S")), ms))]);
+function withTimeout(promise, ms=25000){
+  return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error("TIMEOUT_25S")), ms))]);
 }
 function normalizeBoldUnicode(text){
   if(!text) return "";
@@ -631,7 +653,7 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
         }
         const res = await withTimeout(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
           method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body)
-        }), 5000);
+        }), 25000);
         const data = await res.json().catch(()=>null);
         if(!res.ok){
           console.log("[GEMINI FAIL]", model, "clé", keys.indexOf(apiKey)+1, (data?.error?.message || res.status).toString().slice(0,200));
@@ -686,10 +708,10 @@ async function callOMNI(messagesToSend, extra = {}) {
   const langInstruction = lang.instruction + "\n" + firstMsgInstruction;
   console.log("[OMNI] Langue conversation (1er message):", lang.code, "| texte:", lastText.slice(0,80));
   const replies = {
-    en: { remade: `Here's your remade photo 🎨\nTell me if you want another version.`, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => `Here's your ${type.toLowerCase()} generated 🎨\nTell me if you want another version.` },
-    es: { remade: `Aquí está tu foto rehecha 🎨\nDime si quieres otra versión.`, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => `Aquí está tu ${type.toLowerCase()} generado 🎨\nDime si quieres otra versión.` },
-    ht: { remade: `Men foto w refè a 🎨\nDi m si w vle yon lòt vèsyon.`, noPhoto: `M pa gen foto w ankò 😅\n\nVoye foto a ankò ak caption : refè l pi pwòp, m ap refè l pou ou.`, imageGen: (type) => `Men ${type.toLowerCase()} w mwen jenere a 🎨\nDi m si w vle yon lòt vèsyon.` },
-    fr: { remade: `Voilà ta photo refaite 🎨\nDis-moi si tu veux une autre version.`, noPhoto: `Je n'ai plus ta photo là 😅\n\nRenvoie-moi la photo avec en légende : refais-la plus nette et stylée, et je te la refais tout de suite.`, imageGen: (type) => `Voilà ton ${type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.` }
+    en: { remade: `Here's your remade photo 🎨\nTell me if you want another version.`, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => `Here's your ${type.toLowerCase()} generated 🎨\nTell me if you want another version.`, imageFail: `I tried to make your image, but the image servers are busy right now 😔\n\nSend your request again in 1 minute, I'll try again.` },
+    es: { remade: `Aquí está tu foto rehecha 🎨\nDime si quieres otra versión.`, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => `Aquí está tu ${type.toLowerCase()} generado 🎨\nDime si quieres otra versión.`, imageFail: `Intenté hacer tu imagen, pero los servidores de imágenes están ocupados ahora mismo 😔\n\nEnvíame tu petición de nuevo en 1 minuto, lo intento de nuevo.` },
+    ht: { remade: `Men foto w refè a 🎨\nDi m si w vle yon lòt vèsyon.`, noPhoto: `M pa gen foto w ankò 😅\n\nVoye foto a ankò ak caption : refè l pi pwòp, m ap refè l pou ou.`, imageGen: (type) => `Men ${type.toLowerCase()} w mwen jenere a 🎨\nDi m si w vle yon lòt vèsyon.`, imageFail: `M te eseye fè imaj la, men sèvè imaj yo okipe kounye a 😔\n\nVoye demann ou an ankò nan 1 minit, m ap eseye ankò pou ou.` },
+    fr: { remade: `Voilà ta photo refaite 🎨\nDis-moi si tu veux une autre version.`, noPhoto: `Je n'ai plus ta photo là 😅\n\nRenvoie-moi la photo avec en légende : refais-la plus nette et stylée, et je te la refais tout de suite.`, imageGen: (type) => `Voilà ton ${type.toLowerCase()} généré 🎨\nDis-moi si tu veux une autre version.`, imageFail: `J'ai essayé de faire ton image, mais les serveurs d'images sont occupés pour le moment 😔\n\nRenvoie ta demande dans 1 minute, je réessaie.` }
   };
   const R = replies[lang.code] || replies.fr;
   const branding = getImageBranding();
@@ -732,7 +754,7 @@ async function callOMNI(messagesToSend, extra = {}) {
         const replicateEdit = await callReplicateImageEdit(b64, mime, editPrompt);
         if(replicateEdit) return { reply: R.remade, imageUrl: replicateEdit, imageCaption: branding, model: "NEXORA OMNI V1 + Replicate Kontext (édition)" };
       }
-      return { reply: lang.code==="en" ? `I tried to edit your photo, but the editing servers are busy right now 😅\n\nSend it again in 1 minute, I'll try again.` : lang.code==="ht" ? `M te eseye modifye foto w la, men sèvè yo okipe kounye a 😅\n\nVoye l ankò nan 1 minit.` : `J'ai essayé de modifier ta photo, mais les serveurs d'édition sont saturés pour le moment 😅\n\nRenvoie-la dans 1 minute, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
+      return { reply: lang.code==="en" ? `I tried to edit your photo, but the editing servers are busy right now 😔\n\nSend it again in 1 minute, I'll try again.` : lang.code==="ht" ? `M te eseye modifye foto w la, men sèvè yo okipe kounye a 😔\n\nVoye l ankò nan 1 minit.` : `J'ai essayé de modifier ta photo, mais les serveurs d'édition sont saturés pour le moment 😔\n\nRenvoie-la dans 1 minute, je réessaie.`, imageUrl: null, model: "NEXORA OMNI V1 (édition échouée)" };
     }
   }
   if (!hasMedia) {
@@ -751,14 +773,16 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
     if (!mediaPart) throw new Error("Media vide");
     try{
-      const contents = [{ role: "user", parts: [{ text: `Voici un fichier envoyé par l'utilisateur. Instruction : "${lastText}". Décris / analyse ce fichier en court, style WhatsApp. ${langInstruction}` }, mediaPart].filter(Boolean) }];
+      const contents = [{ role: "user", parts: [{ text: `Voici un fichier envoyé par l'utilisateur. Instruction : "${lastText}". Décris / analyse ce fichier en court, style WhatsApp. Lis aussi TOUT le texte écrit sur le fichier, mot pour mot, et inclus-le dans ta réponse. ${langInstruction}` }, mediaPart].filter(Boolean) }];
       const result = await callGeminiWithFallback(contents, false, true, langInstruction);
       if(isRefusalMedia(result.reply)) throw new Error("GEMINI_REFUS_MEDIA");
-      return { reply: cleanVocalReply(result.reply) || result.reply, imageUrl: null, model: "NEXORA OMNI V1 (analyse média)" };
+      const cleanReply = cleanVocalReply(result.reply) || result.reply;
+      const photoMemory = `PHOTO - Instruction: "${lastText}" - Analyse: ${cleanReply.slice(0, 900)}`;
+      return { reply: cleanReply, photoMemory: photoMemory, imageUrl: null, model: "NEXORA OMNI V1 (analyse média)" };
     }catch(e){
       if(base64ForRelay){
-        const visionText = await callReplicateVision(base64ForRelay, mimeForRelay, `Analyse ce fichier. Instruction de l'utilisateur : "${lastText}". Réponds en court, style WhatsApp, dans la langue : ${lang.name}.`);
-        if(visionText) return { reply: visionText, imageUrl: null, model: "NEXORA OMNI V1 + Replicate Vision (relais)" };
+        const visionText = await callReplicateVision(base64ForRelay, mimeForRelay, `Analyse ce fichier. Instruction de l'utilisateur : "${lastText}". Lis aussi tout le texte écrit sur le fichier. Réponds en court, style WhatsApp, dans la langue : ${lang.name}.`);
+        if(visionText) return { reply: visionText, photoMemory: `PHOTO - Instruction: "${lastText}" - Analyse: ${visionText.slice(0, 900)}`, imageUrl: null, model: "NEXORA OMNI V1 + Replicate Vision (relais)" };
       }
       throw e;
     }
@@ -791,6 +815,7 @@ async function callOMNI(messagesToSend, extra = {}) {
           const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
           return { reply: heard + VR.imageGen(intentFromJson.type), transcription: transcription, imageUrl: gen.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + ${gen.source} (vocal image)` };
         }
+        return { reply: VR.imageFail, transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 (vocal image échouée)" };
       }
       return { reply: cleanVocalReply(parsed.reply), transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
     } catch(e){
@@ -810,6 +835,7 @@ async function callOMNI(messagesToSend, extra = {}) {
               const heard = vocalLang.code==="ht" ? `M tande: "${transcription}"\n\n` : vocalLang.code==="en" ? `I heard: "${transcription}"\n\n` : vocalLang.code==="es" ? `Escuché: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
               return { reply: heard + VR.imageGen(intentRelay.type), transcription: transcription, imageUrl: gen2.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + Whisper + ${gen2.source} (relais)` };
             }
+            return { reply: VR.imageFail, transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 (vocal image échouée)" };
           }
           try{
             const contents = [{ role:"user", parts:[{ text: `L'utilisateur a dit en vocal : "${transcription}". Réponds en court, style WhatsApp, dans la langue du vocal. ${langInstruction}` }] }];
@@ -833,7 +859,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     if(intent.type === "LOGO"){
       const genLogo = await generateImageWithAllRelays(lastText, "LOGO", langInstruction);
       if(genLogo.image) return { reply: R.imageGen("LOGO"), imageUrl: genLogo.image, imageCaption: branding, model: `NEXORA OMNI V1 + ${genLogo.source} (Logo exact)` };
-      return { reply: R.imageGen("LOGO"), imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
+      return { reply: R.imageFail, imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
     }
     let enhancedPrompt = lastText;
     try {
@@ -843,7 +869,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     } catch (e) {}
     const gen = await generateImageWithAllRelays(enhancedPrompt, intent.type, langInstruction);
     if(gen.image) return { reply: R.imageGen(intent.type), imageUrl: gen.image, imageCaption: branding, model: `NEXORA OMNI V1 + ${gen.source} (Amélioré)` };
-    return { reply: R.imageGen(intent.type), imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
+    return { reply: R.imageFail, imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
   }
   try{
     const contents = messagesToSend.map((m) => { return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }; });
@@ -863,29 +889,11 @@ async function callOMNI(messagesToSend, extra = {}) {
 }
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
-  const now = new Date();
-  const isAfterCutoff = now > CUTOFF;
   if(req.method==="GET" && req.query?.stats==="1"){
     const total=STATS.whatsappToday+STATS.appToday;
-    return res.status(200).json({ success:true, mode: isAfterCutoff?"OMNI_OFF":"OMNI_V1", cutoff: CUTOFF.toISOString(), whatsappToday: STATS.whatsappToday, appToday: STATS.appToday, total, suspects: STATS.suspects, lastSuspect: STATS.lastSuspect, days: STATS.days, lastUpdate: STATS.lastUpdate });
+    return res.status(200).json({ success:true, mode: "OMNI_V1", cutoff: null, whatsappToday: STATS.whatsappToday, appToday: STATS.appToday, total, suspects: STATS.suspects, lastSuspect: STATS.lastSuspect, days: STATS.days, lastUpdate: STATS.lastUpdate });
   }
   if(req.method!=="POST"){ res.setHeader("Allow","POST"); return res.status(405).json({success:false, error:"Méthode non autorisée."}); }
-  if(isAfterCutoff){
-    let lastMsg = "";
-    try {
-      const msgs = req.body?.messages;
-      if (Array.isArray(msgs) && msgs.length > 0) lastMsg = msgs[msgs.length-1]?.content || "";
-      if (!lastMsg) lastMsg = req.body?.text || req.body?.caption || "";
-    } catch {}
-    const langCutoff = detectUserLang(lastMsg);
-    const cutoffMsgs = {
-      en: "👋 NEXORA OMNI V1 session on WhatsApp is over.\n\nOMNI was here for this test. He is back on the website:\n👉 https://aither-pi.vercel.app\n\nOn WhatsApp, NEXORA ONE is taking back its place, then NEXORA ONE+ (improved version) and OMNI V1.lite (for video) will arrive. 😊",
-      es: "👋 La sesión de NEXORA OMNI V1 en WhatsApp ha terminado.\n\nOMNI estuvo aquí para esta prueba. Está de vuelta en el sitio web:\n👉 https://aither-pi.vercel.app\n\nEn WhatsApp, NEXORA ONE retoma su lugar, luego llegarán NEXORA ONE+ (versión mejorada) y OMNI V1.lite (para video). 😊",
-      ht: "👋 Sesyon NEXORA OMNI V1 sou WhatsApp fini.\n\nOMNI te la pou tès sa a. Li tounen sou sit la:\n👉 https://aither-pi.vercel.app\n\nSou WhatsApp, se NEXORA ONE k ap repran plas li, apre sa NEXORA ONE+ (vèsyon amelyore) ak OMNI V1.lite (pou video) ap vini. 😊",
-      fr: "👋 Session NEXORA OMNI V1 sur WhatsApp terminée.\n\nOMNI était là pour ce test. Il est de retour sur le site :\n👉 https://aither-pi.vercel.app\n\nSur WhatsApp, c'est NEXORA ONE qui reprend sa place, puis NEXORA ONE+ (version améliorée) et OMNI V1.lite (pour la vidéo) vont arriver. 😊"
-    };
-    return res.status(200).json({ success:true, reply: cutoffMsgs[langCutoff.code] || cutoffMsgs.fr, suspect:false, imageUrl:null });
-  }
   try{
     const body = req.body || {};
     let messages = cleanMessages(body.messages);
@@ -921,9 +929,17 @@ export default async function handler(req, res) {
     if(finalReply.trim().startsWith("{") && finalReply.includes('"transcription"')){
       finalReply = cleanVocalReply(finalReply) || "Je suis là, dis-moi ce que tu veux 😊";
     }
-    return res.status(200).json({ success:true, reply: finalReply, transcription: result.transcription || null, suspect, imageUrl: result.imageUrl || null, imageCaption: result.imageCaption || null, model: result.model || "NEXORA OMNI V1", provider: result.model || null });
+    return res.status(200).json({ success:true, reply: finalReply, transcription: result.transcription || null, photoMemory: result.photoMemory || null, suspect, imageUrl: result.imageUrl || null, imageCaption: result.imageCaption || null, model: result.model || "NEXORA OMNI V1", provider: result.model || null });
   }catch(e){
-    console.error("[OMNI HANDLER ERROR]", e.message);
-    return res.status(200).json({ success:true, reply: "Je suis là, j'ai eu un petit bug 😅\n\nRenvoie ton message, je te réponds tout de suite.", suspect:false, imageUrl:null });
+    console.error("[OMNI HANDLER ERROR]", e.message, e.stack);
+    try {
+      const body2 = req.body || {};
+      const msgs2 = cleanMessages(body2.messages) || [];
+      const orText = await callOpenRouterText(msgs2, "");
+      if (orText) {
+        return res.status(200).json({ success:true, reply: formatForWhatsApp(cleanVocalReply(orText)), suspect:false, imageUrl:null });
+      }
+    } catch {}
+    return res.status(200).json({ success:true, reply: "Mwen gen yon ti pwoblèm ak sèvè a kounye a 😔\n\nVoye mesaj ou a ankò nan 10 segonn, m ap reponn ou.", suspect:false, imageUrl:null });
   }
 }
