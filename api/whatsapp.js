@@ -5,6 +5,7 @@
 // ORDRE TEXTES : GEMINI (2 clés, TOUS LES MODÈLES) -> OPENROUTER (5 gratuits) -> HF (4) -> REPLICATE (1)
 // ORDRE IMAGES : REPLICATE (3) -> GEMINI NANO BANANA -> CLOUDFLARE FLUX -> HF -> POLLINATIONS (DERNIER)
 // PAS DE VIDEO - VIDEO = OMNI V1.lite
+// MEMWA VOCAL : Vercel voye transcription bay bot.mjs pou bot la ka sonje non an menm nan vocal
 const CUTOFF = new Date('2026-12-15T10:00:00-04:00');
 
 const NEXORA_OMNI_PROMPT = `
@@ -262,7 +263,6 @@ function isSecretMessage(text){
   const low = normalizeBoldUnicode(text||"").toLowerCase();
   return (low.includes('code') && low.includes('administrateur')) || low.includes('admin code') || low.includes('kòd admin') || low.includes('codigo admin') || low.includes('codigo de admin') || (low.includes('code') && low.includes('admin'));
 }
-// ===== GEMINI - TOUS LES MODÈLES, 2 CLÉS =====
 const GEMINI_TEXT_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
@@ -789,16 +789,16 @@ async function callOMNI(messagesToSend, extra = {}) {
         const gen = await generateImageWithAllRelays(transcription, intentFromJson.type, langInstruction);
         if(gen.image){
           const heard = vocalLang.code === "en" ? `I heard: "${transcription}"\n\n` : vocalLang.code === "es" ? `Escuché: "${transcription}"\n\n` : vocalLang.code === "ht" ? `M tande: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-          return { reply: heard + VR.imageGen(intentFromJson.type), imageUrl: gen.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + ${gen.source} (vocal image)` };
+          return { reply: heard + VR.imageGen(intentFromJson.type), transcription: transcription, imageUrl: gen.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + ${gen.source} (vocal image)` };
         }
       }
-      return { reply: cleanVocalReply(parsed.reply), imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
+      return { reply: cleanVocalReply(parsed.reply), transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 (vocal)" };
     } catch(e){
       if(base64ForRelay){
         const transcription = await callReplicateTranscribe(base64ForRelay, mimeForRelay);
         if(transcription){
           if(isRefusalVocal(transcription)){
-            return { reply: lang.code==="ht" ? `Vocal la pa tande bien 😅\n\nVoye l ankò, pi kout.` : lang.code==="en" ? `I couldn't hear the voice clearly 😅\n\nSend it again, shorter.` : `Je n'ai pas bien entendu ton vocal 😅\n\nRenvoie-le, plus court.`, imageUrl: null, model: "NEXORA OMNI V1 + Whisper (vocal flou)" };
+            return { reply: lang.code==="ht" ? `Vocal la pa tande bien 😅\n\nVoye l ankò, pi kout.` : lang.code==="en" ? `I couldn't hear the voice clearly 😅\n\nSend it again, shorter.` : `Je n'ai pas bien entendu ton vocal 😅\n\nRenvoie-le, plus court.`, transcription: "", imageUrl: null, model: "NEXORA OMNI V1 + Whisper (vocal flou)" };
           }
           const vocalLang = detectUserLang(transcription);
           const VR = replies[vocalLang.code] || R;
@@ -808,21 +808,21 @@ async function callOMNI(messagesToSend, extra = {}) {
             const gen2 = await generateImageWithAllRelays(transcription, intentRelay.type, langInstruction);
             if(gen2.image){
               const heard = vocalLang.code==="ht" ? `M tande: "${transcription}"\n\n` : vocalLang.code==="en" ? `I heard: "${transcription}"\n\n` : vocalLang.code==="es" ? `Escuché: "${transcription}"\n\n` : `J'ai entendu : "${transcription}"\n\n`;
-              return { reply: heard + VR.imageGen(intentRelay.type), imageUrl: gen2.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + Whisper + ${gen2.source} (relais)` };
+              return { reply: heard + VR.imageGen(intentRelay.type), transcription: transcription, imageUrl: gen2.image, imageCaption: vocalBranding, model: `NEXORA OMNI V1 + Whisper + ${gen2.source} (relais)` };
             }
           }
           try{
             const contents = [{ role:"user", parts:[{ text: `L'utilisateur a dit en vocal : "${transcription}". Réponds en court, style WhatsApp, dans la langue du vocal. ${langInstruction}` }] }];
             const txtRes = await callGeminiWithFallback(contents, false, false, langInstruction);
             if(isRefusalVocal(txtRes.reply)) throw new Error("GEMINI_REFUS_VOCAL_2");
-            return { reply: cleanVocalReply(txtRes.reply), imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper (relais)" };
+            return { reply: cleanVocalReply(txtRes.reply), transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper (relais)" };
           }catch{
             const repText = await callReplicateText(transcription, langInstruction);
-            if(repText) return { reply: cleanVocalReply(repText), imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper + Texte (relais)" };
+            if(repText) return { reply: cleanVocalReply(repText), transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 + Replicate Whisper + Texte (relais)" };
             const orText = await callOpenRouterText([{role:"user", content: transcription}], langInstruction);
-            if(orText) return { reply: cleanVocalReply(orText), imageUrl: null, model: "NEXORA OMNI V1 + Whisper + OpenRouter (relais)" };
+            if(orText) return { reply: cleanVocalReply(orText), transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 + Whisper + OpenRouter (relais)" };
           }
-          return { reply: lang.code==="ht" ? `M tande: "${transcription}"` : lang.code==="en" ? `I heard: "${transcription}"` : `J'ai entendu : "${transcription}"`, imageUrl: null, model: "NEXORA OMNI V1 + Whisper (relais)" };
+          return { reply: lang.code==="ht" ? `M tande: "${transcription}"` : lang.code==="en" ? `I heard: "${transcription}"` : `J'ai entendu : "${transcription}"`, transcription: transcription, imageUrl: null, model: "NEXORA OMNI V1 + Whisper (relais)" };
         }
       }
       throw e;
@@ -921,7 +921,7 @@ export default async function handler(req, res) {
     if(finalReply.trim().startsWith("{") && finalReply.includes('"transcription"')){
       finalReply = cleanVocalReply(finalReply) || "Je suis là, dis-moi ce que tu veux 😊";
     }
-    return res.status(200).json({ success:true, reply: finalReply, suspect, imageUrl: result.imageUrl || null, imageCaption: result.imageCaption || null, model: result.model || "NEXORA OMNI V1", provider: result.model || null });
+    return res.status(200).json({ success:true, reply: finalReply, transcription: result.transcription || null, suspect, imageUrl: result.imageUrl || null, imageCaption: result.imageCaption || null, model: result.model || "NEXORA OMNI V1", provider: result.model || null });
   }catch(e){
     console.error("[OMNI HANDLER ERROR]", e.message);
     return res.status(200).json({ success:true, reply: "Je suis là, j'ai eu un petit bug 😅\n\nRenvoie ton message, je te réponds tout de suite.", suspect:false, imageUrl:null });
