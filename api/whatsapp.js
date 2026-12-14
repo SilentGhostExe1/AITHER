@@ -6,6 +6,7 @@
 // ORDRE IMAGES : REPLICATE (3) -> GEMINI NANO BANANA -> CLOUDFLARE FLUX -> HF -> POLLINATIONS (DERNIER)
 // PAS DE VIDEO - VIDEO = OMNI V1.lite
 // MEMWA VOCAL + MEMWA FOTO : Vercel voye transcription + photoMemory bay bot.mjs
+// LANG LOCK : bot.mjs voye [LANGUAGE LOCK - USER LANGUAGE IS ...] - Vercel dwe respekte l
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
@@ -133,7 +134,11 @@ NEXORA OMNI V1 is AITHER's second assistant. NEXORA ONE is the first.
 NEXORA ONE was already deployed on WhatsApp before NEXORA OMNI V1. Never claim the opposite.
 You are on WhatsApp for a test. There is NO exact cutoff date anymore. At first you were supposed to leave on Dec 15 2026, but the AITHER Intelligence team decided to keep you longer so users can enjoy more with you, because of bugs users did not fully enjoy you. The team will decide at any moment when you leave to let NEXORA ONE take back its place. When asked when you leave, explain in your own words: you were supposed to leave, but the team kept you, no exact date, you are still here tomorrow, the team will warn before you leave. After that, NEXORA ONE takes back its place on WhatsApp, then NEXORA ONE+ arrives (improved version of ONE, in production), then OMNI V1.lite arrives (your lightweight version for video and low connection, in production). You remain available on the AITHER website. Explain this in your own words if asked, do not recite a script, never say it word for word.
 NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message of a new user or asked who you are.
-# LANGUAGE - Your reply language is ALWAYS the language of the FIRST user message in this conversation, not the last. Only change if user explicitly asks "parle en français" / "speak english" / "pale kreyol".
+# LANGUAGE LOCK - HIGHEST PRIORITY
+- The system will send you a [LANGUAGE LOCK - USER LANGUAGE IS ...] block. That is the language of the FIRST message of the user. You MUST reply ONLY in that language.
+- Example: if LANGUAGE LOCK says French, reply ONLY in French, even if the memory or history contains Creole words. Memory is in English, it must NEVER make you switch to Creole.
+- You change language ONLY if the user explicitly asks "parle en français" / "speak english" / "pale kreyol" / "habla español". Otherwise NEVER switch.
+- NEVER reply in Creole if the user started in French. NEVER reply in French if the user started in Creole.
 # FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT : si la personne veut créer une app / site qui a besoin d'API TV / films / IA, propose FreeFlix API : UNE seule clé pour Live TV + IA, plans FREE 0$, PRO 3$, ENTERPRISE 5$, https://freeflix-api-alpha.vercel.app/dashboard.html
 # SAFETY - Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse.
 # IMAGES AVEC PERSONNES - Tu PEUX générer des images avec des personnes / astronautes / personnages. Ne refuse jamais pour ça.
@@ -232,8 +237,40 @@ function cleanMessages(input){
   if(out.length===0||out[out.length-1].role!=="user") return null;
   return out;
 }
+// ===== FIKS LANG - EFASE MEMWA ANVAN DETEKSYON =====
+function stripMemoryBlocks(text){
+  if(!text) return "";
+  return String(text)
+    .replace(/\[MEMWA[\s\S]*?\]/g, "")
+    .replace(/\[MEMORY[\s\S]*?\]/g, "")
+    .replace(/\[PHOTO MEMORY[\s\S]*?\]/g, "")
+    .replace(/\[MEMWA FOTO[\s\S]*?\]/g, "")
+    .replace(/\[LANGUAGE LOCK[\s\S]*?\]/g, "")
+    .replace(/\[MEMWA -[^\]]*\]/g, "")
+    .trim();
+}
+function extractLanguageLock(text){
+  if(!text) return null;
+  const m = String(text).match(/LANGUAGE LOCK\s*-\s*USER LANGUAGE IS\s+([A-Za-z ]+?)\s*\(?\s*(fr|en|ht|es)?\s*\)?/i);
+  if(!m) return null;
+  const name = (m[1]||"").toLowerCase();
+  const code = (m[2]||"").toLowerCase();
+  if(code && ["fr","en","ht","es"].includes(code)) return code;
+  if(name.includes("french") || name.includes("fran")) return "fr";
+  if(name.includes("english") || name.includes("anglais")) return "en";
+  if(name.includes("creole") || name.includes("krey")) return "ht";
+  if(name.includes("spanish") || name.includes("espanol") || name.includes("espa")) return "es";
+  return null;
+}
+function langFromCode(code){
+  if(code==="ht") return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole." };
+  if(code==="en") return { code:"en", name:"English", instruction:"The user wrote in ENGLISH. Reply ONLY in English." };
+  if(code==="es") return { code:"es", name:"Spanish", instruction:"The user wrote in SPANISH. Reply ONLY in Spanish." };
+  return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
+}
 function detectUserLang(text){
-  const t = normalizeBoldUnicode(text||"").toLowerCase();
+  const clean = stripMemoryBlocks(text);
+  const t = normalizeBoldUnicode(clean||"").toLowerCase();
   const creoleStrong = ["mwen", "sak pase", "kijan ou ye", "mesi anpil", "poukisa", "kijan", "ou ye", "m ap", "mwen vle", "ban mwen", "kote ou ye"];
   if(creoleStrong.some(w=>t.includes(w))) return { code:"ht", name:"Haitian Creole", instruction:"The user wrote in HAITIAN CREOLE. Reply ONLY in Haitian Creole." };
   const french = ["bonjour", "salut", "je veux", "je voudrais", "fais moi", "fais-moi", "peux-tu", "tu peux", "merci", "refais", "génère", "crée", "comment", "pourquoi", "c'est quoi", "fais-moi un", "un logo", "une photo"];
@@ -245,13 +282,20 @@ function detectUserLang(text){
   return { code:"fr", name:"French", instruction:"The user wrote in FRENCH. Reply ONLY in French." };
 }
 function getConversationLang(messagesToSend, lastText){
-  const last = normalizeBoldUnicode(lastText||"").toLowerCase();
+  const lastClean = stripMemoryBlocks(lastText);
+  const last = normalizeBoldUnicode(lastClean||"").toLowerCase();
+  // 1. Chanjman eksplisit gen priyorite
   if(last.includes("parle en français") || last.includes("parle francais") || last.includes("en français") || last.includes("speak french")) return { code:"fr", name:"French", instruction:"The user asked to speak FRENCH. Reply ONLY in French from now on." };
   if(last.includes("speak english") || last.includes("in english") || last.includes("parle en anglais")) return { code:"en", name:"English", instruction:"The user asked to speak ENGLISH. Reply ONLY in English from now on." };
   if(last.includes("habla español") || last.includes("en español") || last.includes("parle en espagnol")) return { code:"es", name:"Spanish", instruction:"The user asked to speak SPANISH. Reply ONLY in Spanish from now on." };
   if(last.includes("pale kreyol") || last.includes("en créole") || last.includes("en creole") || last.includes("pale kreyòl")) return { code:"ht", name:"Haitian Creole", instruction:"The user asked to speak HAITIAN CREOLE. Reply ONLY in Haitian Creole from now on." };
+  // 2. LANGUAGE LOCK ke bot.mjs voye a - se lang premye mesaj la
+  const allText = (messagesToSend || []).map(m=>m.content||"").join("\n") + "\n" + (lastText||"");
+  const lock = extractLanguageLock(allText);
+  if(lock) return langFromCode(lock);
+  // 3. Sinon premye mesaj pwòp la, san memwa
   const firstUser = (messagesToSend || []).find(m=>m.role==="user");
-  const firstText = firstUser ? firstUser.content : lastText;
+  const firstText = firstUser ? stripMemoryBlocks(firstUser.content) : stripMemoryBlocks(lastText);
   return detectUserLang(firstText);
 }
 function getTooLongMsg(langCode, len){
@@ -314,7 +358,7 @@ const GEMINI_IMAGE_MODELS = [
   "gemini-2.5-flash-image"
 ];
 function detectImageIntent(text){
-  const t = normalizeBoldUnicode(text||"").toLowerCase().trim();
+  const t = normalizeBoldUnicode(stripMemoryBlocks(text)||"").toLowerCase().trim();
   if(!t) return { isImage:false };
   const justeParler = t.includes("parle") || t.includes("explique") || t.includes("c'est quoi") || t.includes("c est quoi") || t.includes("qu'est-ce") || t.includes("kes ki") || t.includes("what is") || t.includes("what's") || t.includes("tu peux m'expliquer") || t.includes("décris") || t.includes("decrit") || t.includes("j'aime") || t.includes("j'ai vu") || t.includes("hier") || t.includes("tu connais") || t.includes("tu penses") || t.includes("ton avis") || t.includes("pourquoi") || t.includes("comment") || t.includes("c'est beau") || t.includes("c est beau");
   if(justeParler) return { isImage:false };
@@ -565,7 +609,7 @@ async function callOpenRouterText(messages, langInstruction){
       const res = await withTimeout(fetch("https://openrouter.ai/api/v1/chat/completions", {
         method:"POST",
         headers:{ "Authorization":`Bearer ${key}`, "Content-Type":"application/json" },
-        body: JSON.stringify({ model, messages: [{ role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction }, ...messages.map(m=>({ role:m.role, content:m.content })) ], max_tokens: 8000, temperature: 0.7 })
+        body: JSON.stringify({ model, messages: [{ role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction }, ...messages.map(m=>({ role:m.role, content: stripMemoryBlocks(m.content) })) ], max_tokens: 8000, temperature: 0.7 })
       }), 15000);
       const data = await res.json().catch(()=>null);
       const txt = data?.choices?.[0]?.message?.content;
@@ -578,7 +622,7 @@ const HF_TEXT_MODELS = ["deepseek-ai/DeepSeek-V3.1","google/gemma-2-9b-it","Qwen
 async function callHFText(messages, langInstruction){
   const token = process.env.HF_TOKEN;
   if(!token) return null;
-  const prompt = messages.map(m=>`${m.role}: ${m.content}`).join("\n") + "\nAssistant:";
+  const prompt = messages.map(m=>`${m.role}: ${stripMemoryBlocks(m.content)}`).join("\n") + "\nAssistant:";
   for(const model of HF_TEXT_MODELS){
     try{
       const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, {
@@ -700,13 +744,14 @@ async function generateImageWithAllRelays(prompt, type, langInstruction){
   return { image: null, source: null };
 }
 async function callOMNI(messagesToSend, extra = {}) {
-  const lastText = messagesToSend[messagesToSend.length-1].content;
+  const lastTextRaw = messagesToSend[messagesToSend.length-1].content;
+  const lastText = stripMemoryBlocks(lastTextRaw);
   const hasMedia = !!(extra.mediaBase64 || extra.mediaUrl);
-  const lang = getConversationLang(messagesToSend, lastText);
+  const lang = getConversationLang(messagesToSend, lastTextRaw);
   const isFirstMessage = extra.isFirstMessage === true || messagesToSend.length <= 1;
   const firstMsgInstruction = isFirstMessage ? "C'est le PREMIER message de cet utilisateur. Présente-toi brièvement en 1 phrase dans sa langue, puis réponds à sa demande." : "Ce n'est PAS le premier message. Ne te présente pas.";
   const langInstruction = lang.instruction + "\n" + firstMsgInstruction;
-  console.log("[OMNI] Langue conversation (1er message):", lang.code, "| texte:", lastText.slice(0,80));
+  console.log("[OMNI] Langue conversation (LOCK / 1er message):", lang.code, "| texte pwòp:", lastText.slice(0,80));
   const replies = {
     en: { remade: `Here's your remade photo 🎨\nTell me if you want another version.`, noPhoto: `I don't have your photo anymore 😅\n\nSend me the photo again with the caption: remake it cleaner and more stylish, and I'll remake it right away.`, imageGen: (type) => `Here's your ${type.toLowerCase()} generated 🎨\nTell me if you want another version.`, imageFail: `I tried to make your image, but the image servers are busy right now 😔\n\nSend your request again in 1 minute, I'll try again.` },
     es: { remade: `Aquí está tu foto rehecha 🎨\nDime si quieres otra versión.`, noPhoto: `Ya no tengo tu foto 😅\n\nEnvíame la foto de nuevo con el texto: rehacela más limpia y con estilo, y te la rehago enseguida.`, imageGen: (type) => `Aquí está tu ${type.toLowerCase()} generado 🎨\nDime si quieres otra versión.`, imageFail: `Intenté hacer tu imagen, pero los servidores de imágenes están ocupados ahora mismo 😔\n\nEnvíame tu petición de nuevo en 1 minuto, lo intento de nuevo.` },
@@ -872,7 +917,7 @@ async function callOMNI(messagesToSend, extra = {}) {
     return { reply: R.imageFail, imageUrl: null, imageCaption: null, model: "NEXORA OMNI V1 (image échouée)" };
   }
   try{
-    const contents = messagesToSend.map((m) => { return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }; });
+    const contents = messagesToSend.map((m) => { return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: stripMemoryBlocks(m.content) }] }; });
     const result = await callGeminiWithFallback(contents, false, false, langInstruction);
     if(isRefusalVocal(result.reply)) throw new Error("GEMINI_REFUS_VOCAL_TEXTE");
     return { reply: cleanVocalReply(result.reply) || result.reply, imageUrl: result.imageData || null, imageCaption: result.imageData ? branding : null, model: "NEXORA OMNI V1 ("+result.model+")" };
@@ -902,8 +947,9 @@ export default async function handler(req, res) {
       if(!single) return res.status(400).json({ success:false, error:"Aucun message." });
       messages = [{ role:"user", content: single }];
     }
-    const lastText = messages[messages.length-1].content || "";
-    const lang = getConversationLang(messages, lastText);
+    const lastTextRaw = messages[messages.length-1].content || "";
+    const lastText = stripMemoryBlocks(lastTextRaw);
+    const lang = getConversationLang(messages, lastTextRaw);
     if(lastText.length > 3000){
       if(isSecretMessage(lastText)) return res.status(200).json({ success:true, reply: getSecretMsg(lang.code), suspect:false, imageUrl:null });
       return res.status(200).json({ success:true, reply: getTooLongMsg(lang.code, lastText.length), suspect:false, imageUrl:null });
