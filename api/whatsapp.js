@@ -3,6 +3,10 @@
 // ===== OMNI V1 FINAL - GEMINI + OPENROUTER + HF + REPLICATE + CLOUDFLARE + POLLINATIONS =====
 // FIX PRINCIPAL : Railway envoie maintenant { userMessage, history, memory } séparés
 // Vercel ne compte QUE userMessage pour le "trop long", jamais history + memory
+// FIX 2 : Noms de modèles Gemini valides (plus de gemini-3.x inexistants)
+// FIX 3 : OpenRouter max_tokens 2048 + headers HTTP-Referer/X-Title
+// FIX 4 : HF max_new_tokens 800 + return_full_text false
+// FIX 5 : Timeouts raccourcis pour éviter les coupures Vercel
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
@@ -158,8 +162,8 @@ function addToStats(source,text,isSuspect){
   STATS.whatsappToday=STATS.days[today].wa; STATS.appToday=STATS.days[today].app;
   return STATS;
 }
-function withTimeout(promise, ms=25000){
-  return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error("TIMEOUT_25S")), ms))]);
+function withTimeout(promise, ms=15000){
+  return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error("TIMEOUT_"+ms+"MS")), ms))]);
 }
 function normalizeBoldUnicode(text){
   if(!text) return "";
@@ -304,9 +308,24 @@ function isSecretMessage(text){
   const low = normalizeBoldUnicode(text||"").toLowerCase();
   return (low.includes('code') && low.includes('administrateur')) || low.includes('admin code') || low.includes('kòd admin') || low.includes('codigo admin') || low.includes('codigo de admin') || (low.includes('code') && low.includes('admin'));
 }
-const GEMINI_TEXT_MODELS = ["gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3-flash-preview","gemini-2.5-flash","gemini-2.0-flash"];
-const GEMINI_AUDIO_MODELS = ["gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3-flash-preview"];
-const GEMINI_IMAGE_MODELS = ["nano-banana-pro-preview","gemini-nano-banana-2.1","gemini-3-pro-image","gemini-3-pro-image-preview","imagen-4.0-ultra-generate-001","gemini-3.1-flash-image","gemini-3.1-flash-lite-image","gemini-2.5-flash-image"];
+
+// ===== FIX : MODÈLES GEMINI VALIDES UNIQUEMENT =====
+const GEMINI_TEXT_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-1.5-flash",
+  "gemini-1.5-flash-8b"
+];
+const GEMINI_AUDIO_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.0-flash",
+  "gemini-1.5-flash"
+];
+const GEMINI_IMAGE_MODELS = [
+  "gemini-2.5-flash-image",
+  "gemini-2.0-flash-preview-image-generation"
+];
+
 function detectImageIntent(text){
   const t = normalizeBoldUnicode(stripMemoryBlocks(text)||"").toLowerCase().trim();
   if(!t) return { isImage:false };
@@ -371,7 +390,7 @@ async function fetchPollinationsAsBase64(prompt, type){
     return `data:image/jpeg;base64,${buf.toString("base64")}`;
   }catch(e){ console.log("[POLLINATIONS FAIL]", e.message); return null; }
 }
-const REPLICATE_MODELS = [{ name: "flux-schnell", slug: "black-forest-labs/flux-schnell" },{ name: "flux-1.1-pro", slug: "black-forest-labs/flux-1.1-pro" },{ name: "gpt-image-1", slug: "openai/gpt-image-1" }];
+const REPLICATE_MODELS = [{ name: "flux-schnell", slug: "black-forest-labs/flux-schnell" },{ name: "flux-1.1-pro", slug: "black-forest-labs/flux-1.1-pro" }];
 const CLOUDFLARE_IMAGE_MODELS = ["@cf/black-forest-labs/flux-1-schnell","@cf/stabilityai/stable-diffusion-xl-base-1.0","@cf/lykon/dreamshaper-8-lcm"];
 async function callCloudflareImage(prompt, type = "IMAGE"){
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -504,7 +523,7 @@ async function callReplicateText(prompt, langInstruction){
   const token = process.env.REPLICATE_API_TOKEN;
   if(!token) return null;
   try{
-    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/meta/meta-llama-3-70b-instruct/predictions`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ input: { prompt: `${SYSTEM_PROMPT}\n${langInstruction}\nUser: ${prompt}\nAssistant:` } }) }), 10000);
+    const start = await withTimeout(fetch(`https://api.replicate.com/v1/models/meta/meta-llama-3-70b-instruct/predictions`, { method: "POST", headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ input: { prompt: `${SYSTEM_PROMPT}\n${langInstruction}\nUser: ${prompt}\nAssistant:`, max_new_tokens: 800 } }) }), 10000);
     const pred = await start.json().catch(()=>null);
     if(!start.ok || !pred?.urls?.get) return null;
     const data = await replicatePoll(pred.urls.get, token);
@@ -515,31 +534,72 @@ async function callReplicateText(prompt, langInstruction){
     return null;
   }catch{ return null; }
 }
-const OPENROUTER_MODELS = ["deepseek/deepseek-chat-v3.1:free","google/gemma-3-27b-it:free","qwen/qwen-2.5-coder-32b-instruct:free","meta-llama/llama-3.3-70b-instruct:free","mistralai/mistral-small-24b-instruct-2501:free"];
+
+// ===== FIX : OPENROUTER MODÈLES VALIDES + max_tokens 2048 + HEADERS =====
+const OPENROUTER_MODELS = [
+  "google/gemma-3-27b-it:free",
+  "meta-llama/llama-3.3-70b-instruct:free",
+  "qwen/qwen-2.5-coder-32b-instruct:free",
+  "deepseek/deepseek-chat:free"
+];
 async function callOpenRouterText(messages, langInstruction){
   const key = process.env.OPENROUTER_API_KEY;
   if(!key) return null;
   for(const model of OPENROUTER_MODELS){
     try{
-      const res = await withTimeout(fetch("https://openrouter.ai/api/v1/chat/completions", { method:"POST", headers:{ "Authorization":`Bearer ${key}`, "Content-Type":"application/json" }, body: JSON.stringify({ model, messages: [{ role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction }, ...messages.map(m=>({ role:m.role, content: stripMemoryBlocks(m.content) })) ], max_tokens: 8000, temperature: 0.7 }) }), 15000);
+      const res = await withTimeout(fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method:"POST",
+        headers:{
+          "Authorization": `Bearer ${key}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://aither-intelligence.com",
+          "X-Title": "NEXORA OMNI V1"
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role:"system", content: SYSTEM_PROMPT + "\n" + langInstruction },
+            ...messages.map(m=>({ role:m.role, content: stripMemoryBlocks(m.content) }))
+          ],
+          max_tokens: 2048,
+          temperature: 0.7
+        })
+      }), 12000);
       const data = await res.json().catch(()=>null);
+      if(!res.ok){
+        console.log("[OPENROUTER FAIL]", model, res.status, (data?.error?.message || "").toString().slice(0,200));
+        continue;
+      }
       const txt = data?.choices?.[0]?.message?.content;
       if(txt){ console.log("[OPENROUTER OK]", model); return txt; }
     }catch(e){ console.log("[OPENROUTER FAIL]", model, e.message); continue; }
   }
   return null;
 }
-const HF_TEXT_MODELS = ["deepseek-ai/DeepSeek-V3.1","google/gemma-2-9b-it","Qwen/Qwen2.5-Coder-32B-Instruct","meta-llama/Meta-Llama-3.1-8B-Instruct"];
+
+// ===== FIX : HF max_new_tokens 800 + return_full_text false =====
+const HF_TEXT_MODELS = [
+  "meta-llama/Meta-Llama-3.1-8B-Instruct",
+  "Qwen/Qwen2.5-7B-Instruct",
+  "mistralai/Mistral-7B-Instruct-v0.3"
+];
 async function callHFText(messages, langInstruction){
   const token = process.env.HF_TOKEN;
   if(!token) return null;
   const prompt = messages.map(m=>`${m.role}: ${stripMemoryBlocks(m.content)}`).join("\n") + "\nAssistant:";
   for(const model of HF_TEXT_MODELS){
     try{
-      const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, { method:"POST", headers:{ "Authorization":`Bearer ${token}`, "Content-Type":"application/json" }, body: JSON.stringify({ inputs: SYSTEM_PROMPT + "\n" + langInstruction + "\n" + prompt, parameters:{ max_new_tokens: 4000, temperature:0.7 } }) }), 15000);
+      const res = await withTimeout(fetch(`https://api-inference.huggingface.co/models/${model}`, {
+        method:"POST",
+        headers:{ "Authorization": `Bearer ${token}`, "Content-Type":"application/json" },
+        body: JSON.stringify({
+          inputs: SYSTEM_PROMPT + "\n" + langInstruction + "\n" + prompt,
+          parameters: { max_new_tokens: 800, temperature: 0.7, return_full_text: false }
+        })
+      }), 12000);
       const data = await res.json().catch(()=>null);
       const txt = Array.isArray(data) ? data[0]?.generated_text : data?.generated_text;
-      if(txt){ console.log("[HF OK]", model); return txt.slice(prompt.length).trim() || txt; }
+      if(txt){ console.log("[HF OK]", model); return String(txt).trim(); }
     }catch(e){ console.log("[HF FAIL]", model, e.message); continue; }
   }
   return null;
@@ -576,7 +636,7 @@ async function fetchMediaForGemini(mediaUrl){
 function isRefusalVocal(text){
   if(!text) return false;
   const t = normalizeBoldUnicode(text).toLowerCase();
-  return t.includes("ne peux pas écouter") || t.includes("ne peux pas encore écouter") || t.includes("cannot listen") || t.includes("can't listen") || t.includes("je ne peux pas écouter les vocaux") || t.includes("écris-moi ton message") || t.includes("ecris-moi") || t.includes("je ne peux pas encore écouter") || t.includes("i cannot listen to voice") || t.includes("no puedo escuchar") || t.includes("tu n'as envoyé aucun") || t.includes("you didn't send") || t.includes("you have not sent");
+  return t.includes("ne peux pas écouter") || t.includes("ne peux pas encore écouter") || t.includes("cannot listen") || t.includes("can't listen") || t.includes("je ne peux pas écouter les vocaux") || t.includes("écris-moi ton message") || t.includes("ecris-moi") || t.includes("i cannot listen to voice") || t.includes("no puedo escuchar") || t.includes("tu n'as envoyé aucun") || t.includes("you didn't send") || t.includes("you have not sent");
 }
 function isRefusalMedia(text){
   if(!text) return false;
@@ -593,14 +653,14 @@ async function callGeminiWithFallback(contents, isImageGen = false, isAudio = fa
   for(const apiKey of keys){
     for(const model of models){
       try{
-        const body = { contents, generationConfig:{ temperature:0.7, maxOutputTokens: 8000 } };
+        const body = { contents, generationConfig:{ temperature:0.7, maxOutputTokens: 2048 } };
         if(!isImageGen){
           body.system_instruction = { parts:[{ text: SYSTEM_PROMPT + (langInstruction ? `\n\n# CURRENT USER LANGUAGE - HIGHEST PRIORITY\n${langInstruction}\n` : "") }] };
         } else {
           body.generationConfig.responseModalities = ["TEXT", "IMAGE"];
           body.generationConfig.imageConfig = { aspectRatio: "1:1" };
         }
-        const res = await withTimeout(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) }), 25000);
+        const res = await withTimeout(fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) }), 12000);
         const data = await res.json().catch(()=>null);
         if(!res.ok){
           console.log("[GEMINI FAIL]", model, "clé", keys.indexOf(apiKey)+1, (data?.error?.message || res.status).toString().slice(0,200));
@@ -637,7 +697,7 @@ async function generateImageWithAllRelays(prompt, type, langInstruction){
   const rep = await callReplicateImage(prompt, type);
   if(rep) { console.log("[IMAGE] Utilisé: Replicate"); return { image: rep, source: "Replicate" }; }
   const gem = await callGeminiImage(prompt, type, langInstruction);
-  if(gem) { console.log("[IMAGE] Utilisé: Nano Banana"); return { image: gem, source: "Nano Banana" }; }
+  if(gem) { console.log("[IMAGE] Utilisé: Gemini Image"); return { image: gem, source: "Gemini Image" }; }
   const cf = await callCloudflareImage(prompt, type);
   if(cf) { console.log("[IMAGE] Utilisé: Cloudflare"); return { image: cf, source: "Cloudflare Flux" }; }
   const hf = await callHFImage(prompt, type);
@@ -695,7 +755,7 @@ async function callOMNI(messagesToSend, extra = {}) {
         if (!mediaPart) throw new Error("Media vide pour édition");
         const editContents = [{ role: "user", parts: [{ text: `Tu es un éditeur d'image. L'utilisateur a envoyé cette image avec cette instruction : "${lastText}". Tu DOIS modifier cette image exactement comme demandé. Garde la même personne / même sujet, même composition, juste applique la modification demandée. Ne génère pas une nouvelle image de zéro, modifie celle-ci. Génère l'image modifiée. ${langInstruction}` }, mediaPart] }];
         const editResult = await callGeminiWithFallback(editContents, true, false, langInstruction);
-        if (editResult.imageData) return { reply: R.remade, imageUrl: editResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Nano Banana (édition)" };
+        if (editResult.imageData) return { reply: R.remade, imageUrl: editResult.imageData, imageCaption: branding, model: "NEXORA OMNI V1 + Gemini Image (édition)" };
       } catch(e) { console.log("[OMNI] Gemini Edit fail, fallback Cloudflare..."); }
       if (b64) {
         let editPrompt = lastText;
@@ -744,7 +804,6 @@ async function callOMNI(messagesToSend, extra = {}) {
       if(base64ForRelay){
         const trans = await callReplicateTranscribe(base64ForRelay, mimeForRelay);
         if(trans){
-          // On répond au texte transcrit
           const txtContents = [{ role: "user", parts: [{ text: `L'utilisateur a dit dans un vocal : "${trans}". Réponds à ça. ${langInstruction}` }] }];
           const txtRes = await callGeminiWithFallback(txtContents, false, false, langInstruction);
           return { reply: txtRes.reply, transcription: trans, imageUrl: null, model: "NEXORA OMNI V1 (vocal Replicate)" };
@@ -799,17 +858,17 @@ async function callOMNI(messagesToSend, extra = {}) {
   try{
     const orReply = await callOpenRouterText(messagesToSend, langInstruction);
     if(orReply) return { reply: formatForWhatsApp(cleanMathForWhatsApp(orReply)), imageUrl: null, model: "NEXORA OMNI V1 + OpenRouter" };
-  }catch(e){}
+  }catch(e){ console.log("[OMNI] OpenRouter fail", e.message); }
 
   try{
     const hfReply = await callHFText(messagesToSend, langInstruction);
     if(hfReply) return { reply: formatForWhatsApp(cleanMathForWhatsApp(hfReply)), imageUrl: null, model: "NEXORA OMNI V1 + HF" };
-  }catch(e){}
+  }catch(e){ console.log("[OMNI] HF fail", e.message); }
 
   try{
     const repReply = await callReplicateText(lastText, langInstruction);
     if(repReply) return { reply: formatForWhatsApp(cleanMathForWhatsApp(repReply)), imageUrl: null, model: "NEXORA OMNI V1 + Replicate" };
-  }catch(e){}
+  }catch(e){ console.log("[OMNI] Replicate fail", e.message); }
 
   throw new Error("Tous les relais texte ont échoué");
 }
@@ -828,9 +887,6 @@ export default async function handler(req, res) {
     const body = req.body || {};
 
     // ===== NOUVEAU FORMAT (Railway corrigé) =====
-    // userMessage = SEULEMENT "salut" ou la légende
-    // history = tableau à part [{role, content}]
-    // memory = string à part (lang lock, nom, photoHistory)
     let userMessage = (body.userMessage || "").toString();
     let history = Array.isArray(body.history) ? body.history : [];
     let memory = (body.memory || "").toString();
@@ -842,37 +898,29 @@ export default async function handler(req, res) {
       const last = msgs[msgs.length - 1];
       userMessage = (last?.content || "").toString();
       history = msgs.slice(0, -1);
-      // Si l'ancien Railway avait collé la mémoire dans le dernier message, on l'enlève pour le comptage
-      // mais on la garde comme memory
       if (!memory) {
         const m = userMessage.match(/\[LANGUAGE LOCK[\s\S]*?\]/);
         if (m) memory = m[0];
       }
     }
 
-    // Media : nouveau format mediaBase64 + ancien format mediaBase64 / mediaUrl
-    const mediaBase64 = body.mediaBase64 || body.mediaBase64 || null;
+    // FIX : doublon mediaBase64 corrigé
+    const mediaBase64 = body.mediaBase64 || body.media_base64 || null;
     const mediaType = body.mediaType || null;
-    const mediaMime = body.mediaMime || body.mediaMime || (mediaType === "audio" ? "audio/ogg;codecs=opus" : mediaType === "image" ? "image/jpeg" : mediaType === "video" ? "video/mp4" : "application/pdf");
+    const mediaMime = body.mediaMime || body.media_mime || (mediaType === "audio" ? "audio/ogg;codecs=opus" : mediaType === "image" ? "image/jpeg" : mediaType === "video" ? "video/mp4" : "application/pdf");
     const mediaUrl = body.mediaUrl || null;
 
-    // ===== FIX : On compte QUE userMessage, JAMAIS history + memory =====
-    // Avant : history (10 msgs) + memory (~2000 chars) + "salut" = 3042 -> faux "trop long"
-    // Après : "salut" = 5 chars -> OK
     if (!userMessage && !mediaBase64 && !mediaUrl) {
       return res.status(200).json({ reply: "Je n'ai rien reçu, renvoie ton message stp." });
     }
 
-    // Détection langue pour le message trop long / secret, sans compter memory
     const tempLang = getConversationLang([...history, { role: "user", content: userMessage }], userMessage, memory);
     const langCode = tempLang.code || "fr";
 
-    // Secret : code admin
     if (userMessage && isSecretMessage(userMessage)) {
       return res.status(200).json({ reply: getSecretMsg(langCode), suspect: false });
     }
 
-    // Trop long : SEULEMENT userMessage
     if (userMessage.length > 3000) {
       console.log("[VERCEL] Trop long - userMessage seul:", userMessage.length, "| history:", history.length, "| memory:", memory.length);
       return res.status(200).json({ reply: getTooLongMsg(langCode, userMessage.length), suspect: false });
@@ -880,7 +928,6 @@ export default async function handler(req, res) {
 
     console.log("[VERCEL] Reçu | userMessage len:", userMessage.length, "| history:", history.length, "| memory len:", memory.length, "| media:", mediaType || "none", "| 1er:", isFirstMessage);
 
-    // Reconstruction propre pour OMNI : history + message actuel
     const messagesToSend = [
       ...history.filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"),
       { role: "user", content: userMessage }
