@@ -310,7 +310,7 @@ function isSecretMessage(text){
   return (low.includes('code') && low.includes('administrateur')) || low.includes('admin code') || low.includes('kòd admin') || low.includes('codigo admin') || low.includes('codigo de admin') || (low.includes('code') && low.includes('admin'));
 }
 
-const GEMINI_MODELS = [
+const GEMINI_TEXT_MODELS = [
   "gemini-3.8-flash",
   "gemini-3.6-flash",
   "gemini-3.5-flash-lite",
