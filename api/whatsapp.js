@@ -270,7 +270,7 @@ function stripMemoryBlocks(text){
 }
 function extractLanguageLock(text){
   if(!text) return null;
-  const m = String(text).match(/LANGUAGE LOCK\\s*-\\s*USER LANGUAGE IS\\s+([A-Za-z ]+?)\\s*\\(?\\s*(fr|en|ht|es)?\\s*\\)?/i);
+  const m = String(text).match(/LANGUAGE LOCK\s*-\s*USER LANGUAGE IS\s+([A-Za-z ]+?)\s*\(?\s*(fr|en|ht|es)?\s*\)?/i);
   if(!m) return null;
   const name = (m[1]||"").toLowerCase();
   const code = (m[2]||"").toLowerCase();
