@@ -310,11 +310,12 @@ function isSecretMessage(text){
   return (low.includes('code') && low.includes('administrateur')) || low.includes('admin code') || low.includes('kòd admin') || low.includes('codigo admin') || low.includes('codigo de admin') || (low.includes('code') && low.includes('admin'));
 }
 
-const GEMINI_TEXT_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-1.5-flash",
-  "gemini-1.5-flash-8b"
+const GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash-lite"
 ];
 const GEMINI_AUDIO_MODELS = [
   "gemini-2.5-flash",
@@ -534,12 +535,11 @@ async function callReplicateText(prompt, langInstruction){
     return null;
   }catch{ return null; }
 }
-
 const OPENROUTER_MODELS = [
-  "google/gemma-3-27b-it:free",
-  "meta-llama/llama-3.3-70b-instruct:free",
-  "qwen/qwen-2.5-coder-32b-instruct:free",
-  "deepseek/deepseek-chat:free"
+"deepseek/deepseek-r1:free",
+"meta-llama/llama-3.1-8b-instruct:free",
+"google/gemma-3-4b-it:free",
+"qwen/qwen3-235b-a22b:free"
 ];
 async function callOpenRouterText(messages, langInstruction){
   const key = process.env.OPENROUTER_API_KEY;
