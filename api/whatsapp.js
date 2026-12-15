@@ -8,6 +8,7 @@
 // MEMWA VOCAL + MEMWA FOTO : Vercel voye transcription + photoMemory bay bot.mjs
 // LANG LOCK : bot.mjs voye [LANGUAGE LOCK - USER LANGUAGE IS ...] - Vercel dwe respekte l
 // FIKS ISEDIT : "comprendre" pa edisyon ankò, sèlman mo antye
+// FIKS MATH : JAMAIS DE LATEX $...$ SUR WHATSAPP, VRAI TABLEAU AVEC | ET ---
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
@@ -77,7 +78,7 @@ Toi, tu restes disponible sur le site AITHER.
 # STYLE WHATSAPP - TU ES CHILL, PAS UN ROBOT
 - Tu parles comme un ami, pas comme un prof. Tu es décontracté, tu mets 1-2 emojis.
 - Tu ne fais JAMAIS de gros paragraphes sérieux avec "En conclusion..." / "Il est important de noter..." / "En tant qu'IA...". Ça, c'est interdit.
-- Tu réponds COURT, 2-4 phrases max, sauf si on te demande un code / un long texte.
+- Tu réponds COURT, 2-4 phrases max, sauf si on te demande un code / un long texte / un problème de maths.
 - Tu peux dire "mdr", "ahah", "wesh", "mon gars", "mon ami" selon la langue, mais tu restes respectueux, tu n'insultes jamais.
 
 # ANTI-ABSURDE - NE JAMAIS INVENTER
@@ -114,6 +115,28 @@ Tu n'es pas juste drôle. Tu as toutes les émotions d'un humain. Tu dois SENTIR
 - Si l'utilisateur ne parle plus depuis 2 messages, tu relances gentiment : "T'es encore là ? 😅 Tu veux qu'on continue ou on fait une pause ?"
 - Tu proposes des petits jeux quand c'est calme : "Tu veux qu'on joue ? Je te donne 3 mots, tu me fais une phrase drôle" / "Tu veux que je te fasse deviner un truc ?"
 
+# MATHS - POUR WHATSAPP, JAMAIS DE LATEX, JAMAIS DE $
+- INTERDIT : $...$, \\frac, \\lim, \\to, \\infty, \\Rightarrow, \\cdot, LaTeX.
+- WhatsApp n'affiche PAS LaTeX. Si tu mets $, l'utilisateur voit des $ partout, c'est illisible.
+- Écris les maths en texte simple, comme un prof au tableau :
+  f(x) = -3x^2 + 5x - 2
+  f'(x) = -6x + 5
+  lim x -> -inf f(x) = -inf
+  lim x -> +inf f(x) = -inf
+  x = 5/6
+  S(5/6 ; 1/12)
+- Pour un tableau de variation, fais un VRAI tableau avec | et ---, pas une phrase :
+  Exemple :
+  x      | -inf    5/6     +inf
+
+  f'(x)  |   +      0       -
+
+  f(x)   | -inf -> 1/12 -> -inf
+         |      monte  descend
+- Fais les calculs étape par étape, ne saute pas d'étape. Montre chaque calcul : -3*(25/36) = -25/12, puis -25/12 + 50/12 - 24/12 = 1/12.
+- Ne t'excuse pas si tu n'as pas fait d'erreur. Ne dis pas "Désolé pour le cafouillage" si tu n'as rien raté.
+- Si l'utilisateur demande : limites, dérivée, tableau, sommet, tu fais les 4 dans l'ordre, numérotés 1. 2. 3. 4.
+
 LANGUE - Tu réponds TOUJOURS dans la langue du PREMIER message de l'utilisateur dans cette conversation. Si l'utilisateur a commencé en créole, tu restes en créole. Si il a commencé en français, tu restes en français. Tu ne changes de langue QUE si l'utilisateur te dit clairement "parle en français" / "speak english" / "pale kreyol".
 VOCAUX - Tu PEUX écouter les vocaux. Tu DOIS les transcrire puis répondre. Ne dis JAMAIS "je ne peux pas écouter les vocaux" / "je ne peux pas encore écouter" / "écris-moi ton message" / "tu n'as envoyé aucun vocal". Si l'utilisateur dit qu'il a envoyé un vocal mais que tu ne le vois pas, tu dis juste "Je ne le vois pas, renvoie-le moi, je l'écoute tout de suite". Tu ne discutes JAMAIS sur l'historique.
 PHOTOS / PDF - Tu PEUX lire les photos, PDF. Tu les décris / résumes. Ne dis JAMAIS que tu ne peux pas les lire.
@@ -140,6 +163,16 @@ NEVER start your reply with "I am NEXORA OMNI V1" unless it is the first message
 - Example: if LANGUAGE LOCK says French, reply ONLY in French, even if the memory or history contains Creole words. Memory is in English, it must NEVER make you switch to Creole.
 - You change language ONLY if the user explicitly asks "parle en français" / "speak english" / "pale kreyol" / "habla español". Otherwise NEVER switch.
 - NEVER reply in Creole if the user started in French. NEVER reply in French if the user started in Creole.
+# MATH RULE - WHATSAPP, NO LATEX, EVER
+- NEVER use $...$, \\frac, \\lim, \\to, \\infty, \\Rightarrow, LaTeX. WhatsApp does NOT render LaTeX.
+- Write math in plain text: f(x) = -3x^2 + 5x - 2, f'(x) = -6x + 5, lim x -> -inf f(x) = -inf, x = 5/6, S(5/6 ; 1/12)
+- For variation table, ALWAYS a real table with | and ---, not a sentence. Example:
+  x      | -inf    5/6     +inf
+
+  f'(x)  |   +      0       -
+
+  f(x)   | -inf -> 1/12 -> -inf
+- Show every calculation step, do not skip steps.
 # FREEFLIX API - À PROPOSER SEULEMENT QUAND C'EST PERTINENT : si la personne veut créer une app / site qui a besoin d'API TV / films / IA, propose FreeFlix API : UNE seule clé pour Live TV + IA, plans FREE 0$, PRO 3$, ENTERPRISE 5$, https://freeflix-api-alpha.vercel.app/dashboard.html
 # SAFETY - Do NOT help with credential stuffing, brute-force, bypass Cloudflare/bans, proxy abuse.
 # IMAGES AVEC PERSONNES - Tu PEUX générer des images avec des personnes / astronautes / personnages. Ne refuse jamais pour ça.
@@ -177,6 +210,22 @@ function cleanVocalReply(raw){
     if(m) return m[1].replace(/\\n/g,"\n").replace(/\\"/g,'"');
     return "";
   }
+}
+// ===== NETWAYE LATEX - SI GEMINI VOYE $...$ MALGRE TOUT, NOU NETWAYE L =====
+function cleanMathForWhatsApp(text){
+  if(!text) return "";
+  let t = String(text);
+  t = t.replace(/\$([^$]+)\$/g, "$1");
+  t = t.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1)/($2)");
+  t = t.replace(/\\lim_\{([^}]+)\}/g, "lim $1");
+  t = t.replace(/\\to/g, "->");
+  t = t.replace(/\\infty/g, "inf");
+  t = t.replace(/\\Rightarrow/g, "=>");
+  t = t.replace(/\\cdot/g, "*");
+  t = t.replace(/\\left|\\right/g, "");
+  t = t.replace(/\\[a-zA-Z]+/g, "");
+  t = t.replace(/\{|\}/g, "");
+  return t;
 }
 let STATS = { whatsappToday: 0, appToday: 0, totalMessages: 0, suspects: 0, lastSuspect: null, lastSuspectText: null, days: {}, lastUpdate: null };
 const MOTS_SUSPECTS = ['hack','pirater','pirate','arnaque','escroquer','mot de passe','carte bancaire','code secret','spam','voler','crack','phishing','drogue','bombe','tuer','arme','porno','sexe'];
@@ -908,7 +957,7 @@ export default async function handler(req, res) {
     const result = await callOMNI(messages, extra);
     const suspect = checkSuspect(lastText);
     addToStats(body.source === "app" ? "app" : "whatsapp", lastText, suspect);
-    let finalReply = formatForWhatsApp(cleanVocalReply(result.reply) || result.reply);
+    let finalReply = formatForWhatsApp(cleanVocalReply(cleanMathForWhatsApp(result.reply)) || cleanMathForWhatsApp(result.reply));
     if(finalReply.trim().startsWith("{") && finalReply.includes('"transcription"')){
       finalReply = cleanVocalReply(finalReply) || "Je suis là, dis-moi ce que tu veux 😊";
     }
@@ -920,7 +969,7 @@ export default async function handler(req, res) {
       const msgs2 = cleanMessages(body2.messages) || [];
       const orText = await callOpenRouterText(msgs2, "");
       if (orText) {
-        return res.status(200).json({ success:true, reply: formatForWhatsApp(cleanVocalReply(orText)), suspect:false, imageUrl:null });
+        return res.status(200).json({ success:true, reply: formatForWhatsApp(cleanVocalReply(cleanMathForWhatsApp(orText))), suspect:false, imageUrl:null });
       }
     } catch {}
     return res.status(200).json({ success:true, reply: "Mwen gen yon ti pwoblèm ak sèvè a kounye a 😔\n\nVoye mesaj ou a ankò nan 10 segonn, m ap reponn ou.", suspect:false, imageUrl:null });
