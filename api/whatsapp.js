@@ -1,12 +1,13 @@
 "use strict";
 
 // ===== OMNI V1 FINAL - GEMINI + OPENROUTER + HF + REPLICATE + CLOUDFLARE + POLLINATIONS =====
-// FIX PRINCIPAL : Railway envoie maintenant { userMessage, history, memory } séparés
+// FIX PRINCIPAL : Railway envoie { userMessage, history, memory } séparés
 // Vercel ne compte QUE userMessage pour le "trop long", jamais history + memory
-// FIX 2 : Noms de modèles Gemini valides (plus de gemini-3.x inexistants)
+// FIX 2 : Noms de modèles Gemini valides
 // FIX 3 : OpenRouter max_tokens 2048 + headers HTTP-Referer/X-Title
 // FIX 4 : HF max_new_tokens 800 + return_full_text false
 // FIX 5 : Timeouts raccourcis pour éviter les coupures Vercel
+// FIX 6 : Debug auth enrichi (longueurs + tails) + reason dans la réponse 401
 
 const NEXORA_OMNI_PROMPT = `
 Tu es NEXORA OMNI V1, le deuxième modèle d'intelligence artificielle officiellement développé pour AITHER Intelligence.
@@ -309,7 +310,6 @@ function isSecretMessage(text){
   return (low.includes('code') && low.includes('administrateur')) || low.includes('admin code') || low.includes('kòd admin') || low.includes('codigo admin') || low.includes('codigo de admin') || (low.includes('code') && low.includes('admin'));
 }
 
-// ===== FIX : MODÈLES GEMINI VALIDES UNIQUEMENT =====
 const GEMINI_TEXT_MODELS = [
   "gemini-2.5-flash",
   "gemini-2.0-flash",
@@ -535,7 +535,6 @@ async function callReplicateText(prompt, langInstruction){
   }catch{ return null; }
 }
 
-// ===== FIX : OPENROUTER MODÈLES VALIDES + max_tokens 2048 + HEADERS =====
 const OPENROUTER_MODELS = [
   "google/gemma-3-27b-it:free",
   "meta-llama/llama-3.3-70b-instruct:free",
@@ -577,7 +576,6 @@ async function callOpenRouterText(messages, langInstruction){
   return null;
 }
 
-// ===== FIX : HF max_new_tokens 800 + return_full_text false =====
 const HF_TEXT_MODELS = [
   "meta-llama/Meta-Llama-3.1-8B-Instruct",
   "Qwen/Qwen2.5-7B-Instruct",
@@ -726,7 +724,6 @@ async function callOMNI(messagesToSend, extra = {}) {
   const R = replies[lang.code] || replies.fr;
   const branding = getImageBranding();
 
-  // --- SANS MEDIA : vocal manquant ---
   if(!hasMedia){
     const tLow = normalizeBoldUnicode(lastText).toLowerCase();
     const parleDeVocal = (tLow.includes("vocal") || tLow.includes("voice") || tLow.includes("audio") || tLow.includes("transcris") || tLow.includes("écoute")) && lastText.length < 150;
@@ -736,7 +733,6 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
   }
 
-  // --- AVEC MEDIA : édition photo ---
   if (hasMedia && extra.mediaType !== "audio" && extra.mediaType !== "document") {
     const t = normalizeBoldUnicode(lastText).toLowerCase();
     const isQuestion = isPhotoQuestion(t);
@@ -773,14 +769,12 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
   }
 
-  // --- Sans photo mais demande d'édition ---
   if (!hasMedia) {
     const t = normalizeBoldUnicode(lastText).toLowerCase().trim();
     const wantsEditWithoutPhoto = !isPhotoQuestion(t) && hasWholeWord(t, ["refais","améliore","amélior","remake","improve","retouche"]) && t.length < 80;
     if (wantsEditWithoutPhoto) return { reply: R.noPhoto, imageUrl: null, model: "NEXORA OMNI V1 (sans photo)" };
   }
 
-  // --- AVEC MEDIA : analyse photo / document / audio ---
   if (hasMedia) {
     let mediaPart = null;
     let base64ForRelay = extra.mediaBase64 || null;
@@ -791,7 +785,6 @@ async function callOMNI(messagesToSend, extra = {}) {
       if(mediaPart){ base64ForRelay = mediaPart.inlineData.data; mimeForRelay = mediaPart.inlineData.mimeType; }
     }
     if (!mediaPart) throw new Error("Media vide");
-    // Audio : transcription d'abord
     if (extra.mediaType === "audio") {
       try{
         const audioContents = [{ role: "user", parts: [{ text: `Transcris ce vocal mot pour mot, puis réponds à ce que la personne dit, dans sa langue. Transcription puis réponse. ${langInstruction}` }, mediaPart] }];
@@ -811,7 +804,6 @@ async function callOMNI(messagesToSend, extra = {}) {
       }
       return { reply: lang.code==="ht" ? `M pa t ka koute vocal la 😅\n\nVoye l ankò.` : `Je n'ai pas pu écouter ton vocal 😅\n\nRenvoie-le moi.`, imageUrl: null, model: "NEXORA OMNI V1 (vocal fail)" };
     }
-    // Image / Document : analyse
     try{
       const contents = [{ role: "user", parts: [{ text: `Voici un fichier envoyé par l'utilisateur. Instruction : "${lastText}". Décris / analyse ce fichier en court, style WhatsApp. Lis aussi TOUT le texte écrit sur le fichier, mot pour mot, et inclus-le dans ta réponse. ${langInstruction}` }, mediaPart].filter(Boolean) }];
       const result = await callGeminiWithFallback(contents, false, true, langInstruction);
@@ -828,7 +820,6 @@ async function callOMNI(messagesToSend, extra = {}) {
     }
   }
 
-  // --- TEXTE SEUL : génération d'image ? ---
   const imgIntent = detectImageIntent(lastText);
   if(imgIntent.isImage){
     const gen = await generateImageWithAllRelays(lastText, imgIntent.type || "IMAGE", langInstruction);
@@ -838,12 +829,10 @@ async function callOMNI(messagesToSend, extra = {}) {
     return { reply: R.imageFail, imageUrl: null, model: "NEXORA OMNI V1 (image fail)" };
   }
 
-  // --- VIDÉO : renvoi vers LITE ---
   if(extra.mediaType === "video"){
     return { reply: getVideoMsg(lang.code), imageUrl: null, model: "NEXORA OMNI V1 (video -> LITE)" };
   }
 
-  // --- TEXTE SEUL : réponse normale via Gemini -> OpenRouter -> HF -> Replicate ---
   try{
     const contents = messagesToSend.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
     const gem = await callGeminiWithFallback(contents, false, false, langInstruction);
@@ -881,7 +870,34 @@ export default async function handler(req, res) {
   if (req.method === "OPTIONS") { res.statusCode = 204; return res.end(); }
   if (req.method === "GET") return res.status(200).json({ success: true, status: "NEXORA OMNI V1 en ligne" });
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  if (req.headers["x-bot-secret"] !== process.env.BOT_SECRET) return res.status(401).json({ error: "Unauthorized" });
+
+  // ===== DEBUG AUTH =====
+  // Log les longueurs et les 3 derniers caractères pour repérer un \n ou un espace
+  const headerSecret = req.headers["x-bot-secret"];
+  const envSecret = process.env.BOT_SECRET;
+  console.log("[AUTH DEBUG]", {
+    hasHeader: !!headerSecret,
+    hasEnv: !!envSecret,
+    headerLen: headerSecret ? String(headerSecret).length : 0,
+    envLen: envSecret ? String(envSecret).length : 0,
+    headerTail: headerSecret ? JSON.stringify(String(headerSecret).slice(-3)) : null,
+    envTail: envSecret ? JSON.stringify(String(envSecret).slice(-3)) : null,
+    match: headerSecret === envSecret
+  });
+
+  if (!envSecret) {
+    return res.status(401).json({ error: "Unauthorized", reason: "env_missing", detail: "BOT_SECRET absent dans Vercel pour cet environnement" });
+  }
+  if (!headerSecret) {
+    return res.status(401).json({ error: "Unauthorized", reason: "header_missing", detail: "Header x-bot-secret non reçu" });
+  }
+  if (headerSecret !== envSecret) {
+    return res.status(401).json({
+      error: "Unauthorized",
+      reason: "secret_mismatch",
+      detail: `Header len=${String(headerSecret).length}, env len=${String(envSecret).length}`
+    });
+  }
 
   try {
     const body = req.body || {};
@@ -904,7 +920,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // FIX : doublon mediaBase64 corrigé
     const mediaBase64 = body.mediaBase64 || body.media_base64 || null;
     const mediaType = body.mediaType || null;
     const mediaMime = body.mediaMime || body.media_mime || (mediaType === "audio" ? "audio/ogg;codecs=opus" : mediaType === "image" ? "image/jpeg" : mediaType === "video" ? "video/mp4" : "application/pdf");
