@@ -1,6 +1,7 @@
 /* =====================================================
    AITHER — SETUP PAYPAL (LIVE & SANDBOX)
-   Crée automatiquement : Produit + Plans PRO/ULTRA + Webhook
+   Crée Produit + Plans + Webhook
+   Si le webhook existe déjà, récupère son ID.
 ===================================================== */
 
 export default async function handler(req, res) {
@@ -10,11 +11,14 @@ export default async function handler(req, res) {
         const APP_URL = process.env.APP_URL || "https://aither-pi.vercel.app";
 
         // 1. Token OAuth
-        const auth = Buffer.from(`${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`).toString("base64");
-        const tokenRes = await fetch(`${BASE}/v1/oauth2/token`, {
+        const auth = Buffer.from(
+            process.env.PAYPAL_CLIENT_ID + ":" + process.env.PAYPAL_CLIENT_SECRET
+        ).toString("base64");
+
+        const tokenRes = await fetch(BASE + "/v1/oauth2/token", {
             method: "POST",
             headers: {
-                "Authorization": `Basic ${auth}`,
+                "Authorization": "Basic " + auth,
                 "Content-Type": "application/x-www-form-urlencoded"
             },
             body: "grant_type=client_credentials"
@@ -24,20 +28,19 @@ export default async function handler(req, res) {
         if (!tokenData.access_token) {
             return res.status(500).json({
                 success: false,
-                error: "Impossible d'obtenir le token PayPal. Vérifie tes clés et PAYPAL_ENV.",
+                error: "Token PayPal introuvable",
                 details: tokenData
             });
         }
-
         const accessToken = tokenData.access_token;
 
         // 2. Créer le produit
-        const productRes = await fetch(`${BASE}/v1/catalogs/products`, {
+        const productRes = await fetch(BASE + "/v1/catalogs/products", {
             method: "POST",
             headers: {
-                "Authorization": `Bearer ${accessToken}`,
+                "Authorization": "Bearer " + accessToken,
                 "Content-Type": "application/json",
-                "PayPal-Request-Id": `PROD-${Date.now()}`
+                "PayPal-Request-Id": "PROD-" + Date.now()
             },
             body: JSON.stringify({
                 name: "AITHER Subscription",
@@ -48,22 +51,14 @@ export default async function handler(req, res) {
         });
         const product = await productRes.json();
 
-        if (!product.id) {
-            return res.status(500).json({
-                success: false,
-                error: "Erreur création produit.",
-                details: product
-            });
-        }
-
-        // 3. Fonction pour créer un plan
+        // 3. Créer les plans
         async function createPlan(name, price) {
-            const planRes = await fetch(`${BASE}/v1/billing/plans`, {
+            const planRes = await fetch(BASE + "/v1/billing/plans", {
                 method: "POST",
                 headers: {
-                    "Authorization": `Bearer ${accessToken}`,
+                    "Authorization": "Bearer " + accessToken,
                     "Content-Type": "application/json",
-                    "PayPal-Request-Id": `PLAN-${name.replace(/\s/g, "-")}-${Date.now()}`
+                    "PayPal-Request-Id": "PLAN-" + name.replace(/\s/g, "-") + "-" + Date.now()
                 },
                 body: JSON.stringify({
                     product_id: product.id,
@@ -89,41 +84,65 @@ export default async function handler(req, res) {
         const planPro = await createPlan("AITHER PRO", "3.00");
         const planUltra = await createPlan("AITHER ULTRA", "5.00");
 
-        // 4. Créer le Webhook automatiquement
-        let webhookResult = null;
+        // 4. Webhook : essayer de créer, sinon récupérer l'existant
+        let webhookId = null;
+        let webhookStatus = "unknown";
+
         try {
-            const webhookRes = await fetch(`${BASE}/v1/notifications/webhooks`, {
+            const webhookRes = await fetch(BASE + "/v1/notifications/webhooks", {
                 method: "POST",
                 headers: {
-                    "Authorization": `Bearer ${accessToken}`,
+                    "Authorization": "Bearer " + accessToken,
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    url: `${APP_URL}/api/webhooks/paypal`,
+                    url: APP_URL + "/api/webhooks/paypal",
                     event_types: [
                         { name: "PAYMENT.SALE.COMPLETED" },
                         { name: "BILLING.SUBSCRIPTION.ACTIVATED" }
                     ]
                 })
             });
-            webhookResult = await webhookRes.json();
+            const webhookResult = await webhookRes.json();
+
+            if (webhookResult.id) {
+                webhookId = webhookResult.id;
+                webhookStatus = "created";
+            } else if (webhookResult.name === "WEBHOOK_URL_ALREADY_EXISTS") {
+                // Le webhook existe déjà : on va le chercher
+                const listRes = await fetch(BASE + "/v1/notifications/webhooks", {
+                    headers: {
+                        "Authorization": "Bearer " + accessToken,
+                        "Content-Type": "application/json"
+                    }
+                });
+                const listData = await listRes.json();
+                const webhooks = Array.isArray(listData.webhooks) ? listData.webhooks : [];
+                const existing = webhooks.find(w => String(w.url || "").includes("/api/webhooks/paypal"));
+
+                if (existing && existing.id) {
+                    webhookId = existing.id;
+                    webhookStatus = "retrieved-existing";
+                } else {
+                    webhookStatus = "not-found-after-existing-error";
+                }
+            } else {
+                webhookStatus = "error:" + (webhookResult.name || webhookResult.message || "unknown");
+            }
         } catch (e) {
-            webhookResult = { error: e.message };
+            webhookStatus = "exception:" + e.message;
         }
 
         // 5. Résultat
         return res.status(200).json({
             success: true,
-            environment: isProd ? "LIVE (production)" : "SANDBOX",
-            message: "Copie ces IDs dans les variables d'environnement Vercel !",
+            environment: isProd ? "LIVE" : "SANDBOX",
+            message: "Copie ces IDs dans Vercel > Environment Variables",
             PAYPAL_PLAN_PRO_ID: planPro.id || null,
             PAYPAL_PLAN_ULTRA_ID: planUltra.id || null,
-            PAYPAL_WEBHOOK_ID: webhookResult?.id || null,
-            webhook_warning: webhookResult?.error || webhookResult?.name || null,
-            plans_raw: {
-                pro: planPro.id ? "OK" : planPro,
-                ultra: planUltra.id ? "OK" : planUltra
-            }
+            PAYPAL_WEBHOOK_ID: webhookId,
+            webhook_status: webhookStatus,
+            plans_ok: Boolean(planPro.id && planUltra.id)
         });
 
     } catch (error) {
