@@ -1,6 +1,8 @@
 /* =====================================================
-   AITHER — SUBSCRIPTION API (BACKEND)
-   Version 1.1.0 — Ajout de la vérification VIP
+   AITHER — SUBSCRIPTION + ADMIN API
+   Version 1.2.0
+   Admin endpoints are multiplexed here to stay within
+   the Vercel Hobby serverless-function limit.
 ===================================================== */
 
 "use strict";
@@ -8,13 +10,9 @@
 export const config = { maxDuration: 30 };
 
 const VALID_PLANS = new Set(["FREE", "PRO", "ULTRA"]);
-
-// CORRECTION : On ajoute la liste des emails VIP ici aussi
-const AITHER_ULTRA_EMAILS = new Set([
-    "hello.aithergroup@gmail.com",
-    "odsonbidonne@gmail.com",
-    "freeflix.api.support@gmail.com"
-]);
+const VALID_ROLES = new Set(["USER", "ADMIN", "OWNER"]);
+const AITHER_ULTRA_EMAILS = new Set(["hello.aithergroup@gmail.com"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function createError(message, status = 500, code = "BACKEND_ERROR") {
     const e = new Error(message);
@@ -30,6 +28,13 @@ function getSupabaseConfig() {
     if (!url || !anonKey || !serviceKey) {
         throw createError("SUPABASE_CONFIGURATION_ERROR", 500);
     }
+    let parsed;
+    try { parsed = new URL(url); } catch {
+        throw createError("SUPABASE_CONFIGURATION_ERROR", 500);
+    }
+    if (parsed.protocol !== "https:") {
+        throw createError("SUPABASE_CONFIGURATION_ERROR", 500);
+    }
     return { url: url.replace(/\/+$/, ""), anonKey, serviceKey };
 }
 
@@ -43,7 +48,8 @@ async function supabase(path, options = {}) {
             "Content-Type": "application/json",
             ...options.headers
         },
-        cache: "no-store"
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000)
     });
     const text = await res.text();
     let data = null;
@@ -76,7 +82,6 @@ async function authenticate(req) {
 }
 
 async function getUserPlan(userId, userEmail) {
-    // CORRECTION : Vérification prioritaire de l'email VIP
     if (userEmail && AITHER_ULTRA_EMAILS.has(String(userEmail).toLowerCase())) {
         return { plan: "ULTRA", pendingPlan: null };
     }
@@ -88,20 +93,19 @@ async function getUserPlan(userId, userEmail) {
     if (!Array.isArray(rows) || rows.length === 0) {
         return { plan: "FREE", pendingPlan: null };
     }
-    const plan = VALID_PLANS.has(rows[0].plan) ? rows[0].plan : "FREE";
-    const pendingPlan = VALID_PLANS.has(rows[0].pending_plan) ? rows[0].pending_plan : null;
+    const plan = VALID_PLANS.has(String(rows[0].plan || "").toUpperCase())
+        ? String(rows[0].plan).toUpperCase() : "FREE";
+    const pendingPlan = VALID_PLANS.has(String(rows[0].pending_plan || "").toUpperCase())
+        ? String(rows[0].pending_plan).toUpperCase() : null;
     return { plan, pendingPlan };
 }
 
 async function setUserPlan(userId, plan, clearPending = false) {
     const body = { user_id: userId, plan, updated_at: new Date().toISOString() };
     if (clearPending) body.pending_plan = null;
-
     await supabase("user_plans", {
         method: "POST",
-        headers: {
-            "Prefer": "resolution=merge-duplicates,return=minimal"
-        },
+        headers: { "Prefer": "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify(body)
     });
 }
@@ -140,21 +144,205 @@ async function setPendingPlan(userId, plan) {
     }
 }
 
-export default async function handler(req, res) {
-    res.setHeader("Cache-Control", "no-store");
+/* ===== ADMIN API — rôle vérifié côté serveur ===== */
 
-    if (req.method !== "GET" && req.method !== "POST") {
+function roleOf(user) {
+    const role = String(user?.app_metadata?.role || "USER").trim().toUpperCase();
+    return VALID_ROLES.has(role) ? role : "USER";
+}
+
+async function authAdminRequest(path, method = "GET", body = null) {
+    const cfg = getSupabaseConfig();
+    const response = await fetch(`${cfg.url}/auth/v1/admin/${path}`, {
+        method,
+        headers: {
+            "apikey": cfg.serviceKey,
+            "Authorization": `Bearer ${cfg.serviceKey}`,
+            "Content-Type": "application/json"
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000)
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch {}
+    if (!response.ok) {
+        console.error("[AITHER ADMIN AUTH]", response.status, data?.code || "REQUEST_FAILED");
+        throw createError("ADMIN_AUTH_REQUEST_FAILED", 502);
+    }
+    return data;
+}
+
+async function listAdminUsers() {
+    const data = await authAdminRequest("users?page=1&per_page=1000");
+    return Array.isArray(data?.users) ? data.users : [];
+}
+
+async function getAdminDirectory() {
+    const [authUsers, profiles, plans] = await Promise.all([
+        listAdminUsers(),
+        supabase("profiles?select=id,display_name,email,plan,credits_balance,created_at,updated_at&order=created_at.desc"),
+        supabase("user_plans?select=user_id,plan,pending_plan,pending_at,updated_at")
+    ]);
+
+    const profileMap = new Map((Array.isArray(profiles) ? profiles : []).map(row => [row.id, row]));
+    const planMap = new Map((Array.isArray(plans) ? plans : []).map(row => [row.user_id, row]));
+
+    return authUsers.map(user => {
+        const profile = profileMap.get(user.id) || {};
+        const plan = planMap.get(user.id) || {};
+        const email = String(user.email || profile.email || "").toLowerCase();
+        return {
+            id: user.id,
+            email: user.email || profile.email || "",
+            display_name: profile.display_name || user.user_metadata?.display_name || "",
+            role: roleOf(user),
+            plan: AITHER_ULTRA_EMAILS.has(email)
+                ? "ULTRA"
+                : String(plan.plan || profile.plan || "FREE").toUpperCase(),
+            pending_plan: plan.pending_plan || null,
+            credits_balance: Number(profile.credits_balance || 0),
+            created_at: user.created_at || profile.created_at || null,
+            last_sign_in_at: user.last_sign_in_at || null,
+            email_confirmed_at: user.email_confirmed_at || null,
+            banned_until: user.banned_until || null
+        };
+    }).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+}
+
+function requireUserId(value) {
+    if (typeof value !== "string" || !UUID_RE.test(value)) {
+        throw createError("INVALID_USER_ID", 400);
+    }
+    return value;
+}
+
+async function handleAdmin(req, res) {
+    const user = await authenticate(req);
+    if (!user) {
+        return res.status(401).json({ success: false, error: "Session invalide." });
+    }
+
+    const callerRole = roleOf(user);
+    if (!["OWNER", "ADMIN"].includes(callerRole)) {
+        return res.status(403).json({ success: false, error: "Accès réservé au personnel AITHER." });
+    }
+
+    if (req.method === "GET") {
+        const users = await getAdminDirectory();
+        return res.status(200).json({
+            success: true,
+            role: callerRole,
+            users,
+            totals: {
+                users: users.length,
+                free: users.filter(item => item.plan === "FREE").length,
+                pro: users.filter(item => item.plan === "PRO").length,
+                ultra: users.filter(item => item.plan === "ULTRA").length,
+                admins: users.filter(item => item.role === "ADMIN").length,
+                owners: users.filter(item => item.role === "OWNER").length
+            }
+        });
+    }
+
+    if (req.method !== "POST") {
         res.setHeader("Allow", "GET, POST");
         return res.status(405).json({ success: false, error: "Méthode non autorisée." });
     }
 
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const action = String(body.action || "");
+    const targetId = requireUserId(body.userId);
+    const users = await listAdminUsers();
+    const target = users.find(item => item.id === targetId);
+    if (!target) return res.status(404).json({ success: false, error: "Compte introuvable." });
+
+    if (action === "set_plan") {
+        const plan = String(body.plan || "").toUpperCase();
+        if (!VALID_PLANS.has(plan)) {
+            return res.status(400).json({ success: false, error: "Forfait invalide." });
+        }
+        if (roleOf(target) === "OWNER" && callerRole !== "OWNER") {
+            return res.status(403).json({ success: false, error: "Un ADMIN ne peut pas modifier le compte OWNER." });
+        }
+        if (AITHER_ULTRA_EMAILS.has(String(target.email || "").toLowerCase())) {
+            return res.status(403).json({ success: false, error: "Le compte officiel AITHER conserve son accès ULTRA de plateforme." });
+        }
+
+        await supabase("rpc/admin_set_user_plan", {
+            method: "POST",
+            body: JSON.stringify({ p_user_id: targetId, p_plan: plan })
+        });
+        console.info("[AITHER ADMIN AUDIT]", JSON.stringify({
+            actor: user.id, actorRole: callerRole, action, target: targetId, plan
+        }));
+        return res.status(200).json({ success: true, action, userId: targetId, plan });
+    }
+
+    if (action === "set_role") {
+        if (callerRole !== "OWNER") {
+            return res.status(403).json({ success: false, error: "Seul OWNER peut modifier les rôles." });
+        }
+
+        const requestedRole = String(body.role || "").toUpperCase();
+        if (!VALID_ROLES.has(requestedRole)) {
+            return res.status(400).json({ success: false, error: "Rôle invalide." });
+        }
+
+        const currentRole = roleOf(target);
+        const ownerCount = users.filter(item => roleOf(item) === "OWNER").length;
+        if (currentRole === "OWNER" && requestedRole !== "OWNER" && ownerCount <= 1) {
+            return res.status(409).json({ success: false, error: "Le dernier OWNER ne peut pas être rétrogradé." });
+        }
+
+        const metadata = target.app_metadata && typeof target.app_metadata === "object"
+            ? target.app_metadata : {};
+        await authAdminRequest(`users/${encodeURIComponent(targetId)}`, "PUT", {
+            app_metadata: { ...metadata, role: requestedRole }
+        });
+
+        console.info("[AITHER ADMIN AUDIT]", JSON.stringify({
+            actor: user.id, actorRole: callerRole, action, target: targetId, role: requestedRole
+        }));
+        return res.status(200).json({ success: true, action, userId: targetId, role: requestedRole });
+    }
+
+    return res.status(400).json({ success: false, error: "Action administrative inconnue." });
+}
+
+function isAdminRequest(req) {
     try {
+        const url = new URL(req.url || "/", "https://aither.invalid");
+        return url.searchParams.get("admin") === "1";
+    } catch {
+        return false;
+    }
+}
+
+/* ===== HANDLER ===== */
+
+export default async function handler(req, res) {
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    try {
+        // Réutilise cette fonction existante pour ne pas ajouter une 13e
+        // Serverless Function au déploiement Vercel Hobby.
+        if (isAdminRequest(req)) {
+            return await handleAdmin(req, res);
+        }
+
+        if (req.method !== "GET" && req.method !== "POST") {
+            res.setHeader("Allow", "GET, POST");
+            return res.status(405).json({ success: false, error: "Méthode non autorisée." });
+        }
+
         const user = await authenticate(req);
         if (!user) {
             return res.status(401).json({ success: false, error: "Session invalide." });
         }
 
-        // CORRECTION : On passe l'email de l'utilisateur à la fonction
         const { plan: currentPlan, pendingPlan } = await getUserPlan(user.id, user.email);
 
         if (req.method === "GET") {
@@ -180,7 +368,6 @@ export default async function handler(req, res) {
             });
         }
 
-        // Downgrade vers FREE (si ce n'est pas un VIP qui essaie de downgrader)
         if (requested === "FREE" && !AITHER_ULTRA_EMAILS.has(String(user.email).toLowerCase())) {
             await setUserPlan(user.id, "FREE", true);
             return res.status(200).json({
@@ -190,9 +377,7 @@ export default async function handler(req, res) {
             });
         }
 
-        // Mode auto-activation (développement uniquement)
         const autoActivate = process.env.AITHER_AUTO_ACTIVATE === "1";
-
         if (autoActivate) {
             await setUserPlan(user.id, requested, true);
             console.warn("[AITHER SUB] AUTO-ACTIVATE:", user.id, "→", requested);
@@ -203,7 +388,6 @@ export default async function handler(req, res) {
             });
         }
 
-        // Sinon : on enregistre une demande en attente.
         await setPendingPlan(user.id, requested);
         console.log("[AITHER SUB] Pending request:", user.id, "→", requested);
 
@@ -212,7 +396,6 @@ export default async function handler(req, res) {
             status: "pending",
             plan: requested
         });
-
     } catch (error) {
         console.error("[AITHER SUB ERROR]", {
             code: error.code || "UNKNOWN",
