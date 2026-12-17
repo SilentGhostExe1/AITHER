@@ -1,0 +1,31 @@
+AITHER — ACCÈS COMPLET OWNER + ADMIN
+
+FICHIERS À REMPLACER
+1. app.js                  -> racine du projet
+2. api/chat.js             -> dossier api
+3. api/subscription.js     -> dossier api
+
+COMPORTEMENT
+- OWNER et ADMIN obtiennent les droits fonctionnels ULTRA dans l'application.
+- Les droits sont déterminés côté serveur depuis Supabase Auth app_metadata.role.
+- Les utilisateurs ordinaires continuent d'être contrôlés par leur abonnement.
+- Les plans commerciaux des comptes privilégiés restent inchangés (FREE dans profiles/user_plans).
+- Le dashboard admin et la hiérarchie OWNER/ADMIN ne sont pas modifiés.
+- Les quotas de chat utilisent le niveau d'accès ULTRA pour OWNER/ADMIN, sans changer le plan commercial.
+- Aucun fichier Railway / bot WhatsApp n'est modifié.
+
+À VÉRIFIER APRÈS DÉPLOIEMENT
+1. Confirmer que hello.aithergroup@gmail.com possède app_metadata.role = OWNER.
+2. Confirmer que hifreighn@gmail.com possède app_metadata.role = ADMIN.
+3. Se déconnecter puis se reconnecter sur les deux comptes pour renouveler les sessions.
+4. Tester NEXORA ONE, ONE+, OMNI, recherche Web et pièces jointes.
+5. Vérifier que profiles.plan et user_plans.plan restent FREE.
+
+SÉCURITÉ
+Ne jamais placer SUPABASE_SERVICE_ROLE_KEY dans le frontend. Ces fichiers utilisent
+les rôles retournés par Supabase Auth côté serveur pour autoriser les fonctionnalités.
+
+VALIDATION LOCALE
+node --check app.js
+node --check api/chat.js
+node --check api/subscription.js
