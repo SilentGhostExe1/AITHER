@@ -1,0 +1,252 @@
+
+/* =====================================================
+   AITHER — SECURE RESPONSE FEEDBACK API
+   Version 1.0.1
+
+   - Authentification Supabase obligatoire
+   - Vérification de l'utilisateur côté serveur
+   - Enregistrement Like / Unlike
+   - Service Role conservé côté serveur
+   ===================================================== */
+
+"use strict";
+
+export const config = {
+    maxDuration: 10
+};
+
+/* ---------- RESPONSE HELPERS ---------- */
+
+function fail(res, status, code, error) {
+    return res.status(status).json({
+        success: false,
+        code,
+        error
+    });
+}
+
+/* ---------- SUPABASE CONFIGURATION ---------- */
+
+function cfg() {
+    const c = {
+        url: process.env.SUPABASE_URL,
+        anon: process.env.SUPABASE_ANON_KEY,
+        service: process.env.SUPABASE_SERVICE_ROLE_KEY
+    };
+
+    if (!c.url || !c.anon || !c.service) {
+        throw new Error("Configuration Supabase manquante");
+    }
+
+    c.url = c.url.replace(/\/+$/, "");
+
+    return c;
+}
+
+/* ---------- MAIN HANDLER ---------- */
+
+export default async function handler(req, res) {
+
+    if (req.method !== "POST") {
+        res.setHeader("Allow", "POST");
+        return fail(
+            res,
+            405,
+            "METHOD_NOT_ALLOWED",
+            "Méthode non autorisée."
+        );
+    }
+
+    try {
+        const supabase = cfg();
+
+        /* ---------- AUTHENTICATION ---------- */
+
+        const authHeader = req.headers.authorization || "";
+        const token = authHeader.startsWith("Bearer ")
+            ? authHeader.slice(7).trim()
+            : "";
+
+        if (!token) {
+            return fail(
+                res,
+                401,
+                "AUTH_REQUIRED",
+                "Connexion requise."
+            );
+        }
+
+        const userResponse = await fetch(
+            `${supabase.url}/auth/v1/user`,
+            {
+                method: "GET",
+                headers: {
+                    apikey: supabase.anon,
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+
+        if (!userResponse.ok) {
+            return fail(
+                res,
+                401,
+                "INVALID_SESSION",
+                "Session invalide ou expirée."
+            );
+        }
+
+        const user = await userResponse.json();
+
+        if (!user || !user.id) {
+            return fail(
+                res,
+                401,
+                "INVALID_USER",
+                "Utilisateur invalide."
+            );
+        }
+
+        /* ---------- VALIDATE BODY ---------- */
+
+        const body = req.body || {};
+
+        const messageId =
+            typeof body.messageId === "string"
+                ? body.messageId.trim()
+                : "";
+
+        const conversationId =
+            typeof body.conversationId === "string"
+                ? body.conversationId.trim()
+                : null;
+
+        const feedback = body.feedback;
+
+        if (!messageId || messageId.length > 200) {
+            return fail(
+                res,
+                400,
+                "INVALID_MESSAGE_ID",
+                "Identifiant du message invalide."
+            );
+        }
+
+        if (
+            feedback !== "like" &&
+            feedback !== "dislike" &&
+            feedback !== null
+        ) {
+            return fail(
+                res,
+                400,
+                "INVALID_FEEDBACK",
+                "Feedback invalide."
+            );
+        }
+
+        /* ---------- DATABASE ---------- */
+
+        const headers = {
+            apikey: supabase.service,
+            Authorization: `Bearer ${supabase.service}`,
+            "Content-Type": "application/json",
+            Prefer: "return=representation"
+        };
+
+        const endpoint =
+            `${supabase.url}/rest/v1/message_feedback`;
+
+        /* ---------- REMOVE FEEDBACK ---------- */
+
+        if (feedback === null) {
+            const deleteResponse = await fetch(
+                `${endpoint}?user_id=eq.${encodeURIComponent(user.id)}&message_id=eq.${encodeURIComponent(messageId)}`,
+                {
+                    method: "DELETE",
+                    headers
+                }
+            );
+
+            if (!deleteResponse.ok) {
+                const error = await deleteResponse.text();
+
+                console.error(
+                    "AITHER feedback delete error:",
+                    error
+                );
+
+                return fail(
+                    res,
+                    500,
+                    "DATABASE_DELETE_ERROR",
+                    "Impossible de supprimer le feedback."
+                );
+            }
+
+            return res.status(200).json({
+                success: true,
+                feedback: null
+            });
+        }
+
+        /* ---------- SAVE FEEDBACK ---------- */
+
+        const payload = {
+            user_id: user.id,
+            message_id: messageId,
+            conversation_id: conversationId,
+            feedback: feedback
+        };
+
+        const saveResponse = await fetch(
+            `${endpoint}?on_conflict=user_id,message_id`,
+            {
+                method: "POST",
+                headers: {
+                    ...headers,
+                    Prefer: "resolution=merge-duplicates,return=representation"
+                },
+                body: JSON.stringify(payload)
+            }
+        );
+
+        if (!saveResponse.ok) {
+            const error = await saveResponse.text();
+
+            console.error(
+                "AITHER feedback save error:",
+                error
+            );
+
+            return fail(
+                res,
+                500,
+                "DATABASE_SAVE_ERROR",
+                "Impossible d'enregistrer le feedback."
+            );
+        }
+
+        const saved = await saveResponse.json();
+
+        return res.status(200).json({
+            success: true,
+            feedback: feedback,
+            data: Array.isArray(saved) ? saved[0] : saved
+        });
+
+    } catch (error) {
+
+        console.error(
+            "AITHER feedback API error:",
+            error
+        );
+
+        return fail(
+            res,
+            500,
+            "INTERNAL_ERROR",
+            "Une erreur interne est survenue."
+        );
+    }
+}
