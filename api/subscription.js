@@ -96,12 +96,11 @@ async function getUserPlan(userId) {
 }
 
 async function setUserPlan(userId, plan, clearPending = false) {
-    const body = { user_id: userId, plan, updated_at: new Date().toISOString() };
-    if (clearPending) body.pending_plan = null;
-    await supabase("user_plans", {
+    // admin_set_user_plan updates user_plans AND profiles atomically.
+    // It is executable only by service_role; this API never exposes that key.
+    await supabase("rpc/admin_set_user_plan", {
         method: "POST",
-        headers: { "Prefer": "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ p_user_id: userId, p_plan: plan })
     });
 }
 
@@ -187,15 +186,12 @@ async function getAdminDirectory() {
     return authUsers.map(user => {
         const profile = profileMap.get(user.id) || {};
         const plan = planMap.get(user.id) || {};
-        const email = String(user.email || profile.email || "").toLowerCase();
         return {
             id: user.id,
             email: user.email || profile.email || "",
             display_name: profile.display_name || user.user_metadata?.display_name || "",
             role: roleOf(user),
-            plan: VALID_PLANS.has(String(plan.plan || profile.plan || "FREE").toUpperCase())
-                ? String(plan.plan || profile.plan || "FREE").toUpperCase()
-                : "FREE",
+            plan: String(plan.plan || profile.plan || "FREE").toUpperCase(),
             pending_plan: plan.pending_plan || null,
             credits_balance: Number(profile.credits_balance || 0),
             created_at: user.created_at || profile.created_at || null,
@@ -244,25 +240,6 @@ async function handleAdmin(req, res) {
     if (req.method !== "POST") {
         res.setHeader("Allow", "GET, POST");
         return res.status(405).json({ success: false, error: "Méthode non autorisée." });
-    }
-
-    // Les actions administratives modifient des données sensibles :
-    // elles doivent provenir de l'origine AITHER et inclure le Bearer token.
-    const originHeader = req.headers.origin;
-    const hostHeader = req.headers.host;
-    const forwardedProto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
-    if (!originHeader || !hostHeader) {
-        return res.status(403).json({ success: false, error: "Origine de requête non vérifiée." });
-    }
-    try {
-        const origin = new URL(originHeader);
-        const expectedProtocol = forwardedProto === "http" ? "http:" : "https:";
-        if (origin.host.toLowerCase() !== String(hostHeader).toLowerCase() ||
-            origin.protocol !== expectedProtocol) {
-            return res.status(403).json({ success: false, error: "Origine de requête refusée." });
-        }
-    } catch {
-        return res.status(403).json({ success: false, error: "Origine de requête invalide." });
     }
 
     const body = req.body && typeof req.body === "object" ? req.body : {};
@@ -335,9 +312,6 @@ function isAdminRequest(req) {
 export default async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store, max-age=0");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    res.setHeader("X-Frame-Options", "DENY");
-    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
     try {
         // Réutilise cette fonction existante pour ne pas ajouter une 13e
@@ -357,12 +331,17 @@ export default async function handler(req, res) {
         }
 
         const { plan: currentPlan, pendingPlan } = await getUserPlan(user.id);
+        const accessRole = roleOf(user);
+        const hasFullPlatformAccess = ["OWNER", "ADMIN"].includes(accessRole);
 
         if (req.method === "GET") {
             return res.status(200).json({
                 success: true,
                 plan: currentPlan,
-                pendingPlan: pendingPlan || null
+                pendingPlan: pendingPlan || null,
+                accessRole,
+                fullPlatformAccess: hasFullPlatformAccess,
+                entitlementPlan: hasFullPlatformAccess ? "ULTRA" : currentPlan
             });
         }
 
