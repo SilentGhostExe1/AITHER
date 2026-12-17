@@ -331,17 +331,17 @@ export default async function handler(req, res) {
         }
 
         const { plan: currentPlan, pendingPlan } = await getUserPlan(user.id);
+        const accessRole = roleOf(user);
+        const hasFullPlatformAccess = ["OWNER", "ADMIN"].includes(accessRole);
 
         if (req.method === "GET") {
-            // Les privilèges sont dérivés exclusivement de app_metadata.
-            // Le plan commercial reste inchangé (FREE/PRO/ULTRA).
-            const role = roleOf(user);
             return res.status(200).json({
                 success: true,
                 plan: currentPlan,
                 pendingPlan: pendingPlan || null,
-                role,
-                fullAccess: role === "OWNER" || role === "ADMIN"
+                accessRole,
+                fullPlatformAccess: hasFullPlatformAccess,
+                entitlementPlan: hasFullPlatformAccess ? "ULTRA" : currentPlan
             });
         }
 
