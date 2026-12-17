@@ -148,7 +148,7 @@ td:first-child{color:var(--text);font-weight:500}
 <header class="topbar">
   <div class="wrap">
     <a class="brand" href="/" aria-label="AITHER, accueil"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 3L37 34H29L20 17L11 34H3L20 3Z" fill="currentColor"/><path d="M14 27H26" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><span>AITHER</span></a>
-    <nav class="nav" aria-label="Pages d’information"><a href="help.html">Assistance</a><a href="terms.html">Conditions</a><a href="privacy.html" aria-current="page">Confidentialité</a><a class="back" href="/" aria-label="Retour à l’application">Retour</a></nav>
+    <nav class="nav" aria-label="Pages d’information"><a href="support.html">Assistance</a><a href="terms.html">Conditions</a><a href="privacy.html" aria-current="page">Confidentialité</a><a class="back" href="/" aria-label="Retour à l’application">Retour</a></nav>
   </div>
 </header>
 <main id="contenu">
@@ -161,7 +161,7 @@ td:first-child{color:var(--text);font-weight:500}
   <details class="toc"><summary>Sommaire</summary><ol><li><a href="#editeur">1. Qui sommes-nous</a></li><li><a href="#donnees">2. Les données que nous traitons</a></li><li><a href="#finalites">3. Pourquoi nous utilisons vos données</a></li><li><a href="#partage">4. Avec qui nous partageons vos données</a></li><li><a href="#conservation">5. Combien de temps nous les gardons</a></li><li><a href="#securite">6. Comment nous protégeons vos données</a></li><li><a href="#droits">7. Vos droits</a></li><li><a href="#stockage-local">8. Cookies, stockage local et polices</a></li><li><a href="#mineurs">9. Mineurs</a></li><li><a href="#transferts">10. Transferts hors de votre pays</a></li><li><a href="#modifications">11. Modifications de cette politique</a></li><li><a href="#contact">12. Nous contacter</a></li></ol></details>
   <article class="doc">
 <section id="editeur"><h2>1. Qui sommes-nous</h2>
-<p>AITHER Intelligence (« AITHER », « nous ») édite l’application AITHER et les modèles d’intelligence artificielle NEXORA ONE et NEXORA OMNI V1, accessibles sur le site web et sur WhatsApp.</p>
+<p>AITHER Intelligence (« AITHER », « nous ») édite l’application AITHER et les modèles d’intelligence artificielle NEXORA ONE, NEXORA ONE+, NEXORA OMNI V1 et NEXORA OMNI V1.LITE, accessibles sur le site web et sur WhatsApp.</p>
 <p>Cette politique explique quelles données nous traitons, pourquoi, avec qui nous les partageons et comment vous gardez le contrôle. Pour toute question, écrivez-nous à <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a>.</p>
 </section>
 <section id="donnees"><h2>2. Les données que nous traitons</h2>
@@ -169,7 +169,7 @@ td:first-child{color:var(--text);font-weight:500}
 <li><strong>Votre compte :</strong> adresse e-mail, nom d’affichage, photo de profil si vous en ajoutez une, et votre formule (FREE, PRO ou ULTRA). Votre mot de passe est géré par notre service d’authentification : AITHER ne peut pas le lire.</li>
 <li><strong>Vos conversations :</strong> les messages que vous écrivez, les réponses de l’IA, le titre et les dates de chaque conversation.</li>
 <li><strong>Vos fichiers et vos voix :</strong> images, documents, audios, vidéos et messages vocaux que vous joignez ou enregistrez. Ils sont placés dans un espace de stockage privé.</li>
-<li><strong>Les contenus générés :</strong> les images créées à votre demande sont affichées dans l’application et conservées dans l’historique de votre navigateur.</li>
+<li><strong>Les contenus générés :</strong> les images créées à votre demande sont affichées dans l’application et conservées dans l’historique de votre navigateur. Pour les vidéos créées par NEXORA OMNI V1.LITE, l’historique garde le lien vers la vidéo hébergée par notre prestataire de génération.</li>
 <li><strong>Votre usage :</strong> nombre de requêtes, limites atteintes, date et heure. Ces informations servent à appliquer les quotas de votre formule et à limiter les abus.</li>
 <li><strong>Les données techniques :</strong> adresse IP, type d’appareil et de navigateur, journaux d’erreurs. Elles sont collectées par nos hébergeurs.</li>
 <li><strong>WhatsApp :</strong> votre numéro, votre nom de profil et les messages que vous envoyez à nos bots.</li>
@@ -196,10 +196,10 @@ td:first-child{color:var(--text);font-weight:500}
 <tr><td>Supabase</td><td>Authentification, base de données, stockage privé des fichiers</td><td>Compte, conversations, fichiers</td></tr>
 <tr><td>Vercel</td><td>Hébergement du site et du serveur</td><td>Requêtes, journaux techniques</td></tr>
 <tr><td>Railway</td><td>Hébergement de nos bots et de l’intégration WhatsApp</td><td>Messages WhatsApp, copie limitée de certains messages saisis sur le site</td></tr>
-<tr><td>Google (Gemini)</td><td>Réponses de NEXORA OMNI V1, analyse de fichiers, recherche web</td><td>Messages, fichiers joints</td></tr>
-<tr><td>Groq</td><td>Réponses de NEXORA ONE, écran d’accueil, recherche web</td><td>Messages, extrait de votre dernière conversation pour l’accueil</td></tr>
-<tr><td>OpenRouter, Hugging Face, Replicate, Cloudflare</td><td>Services de secours quand un autre service est indisponible ; transcription audio, description d’images, génération d’images</td><td>Messages, extraits de fichiers, descriptions d’images</td></tr>
-<tr><td>Pollinations</td><td>Génération d’images en dernier recours</td><td>Description de l’image demandée</td></tr>
+<tr><td>Google (Gemini)</td><td>Réponses de NEXORA ONE+ et de NEXORA OMNI V1, analyse de fichiers, recherche web</td><td>Messages, fichiers joints</td></tr>
+<tr><td>Groq</td><td>Réponses de NEXORA ONE et de NEXORA OMNI V1.LITE, écran d’accueil, recherche web</td><td>Messages, extrait de votre dernière conversation pour l’accueil</td></tr>
+<tr><td>OpenRouter, DeepSeek, Hugging Face, Replicate, Cloudflare</td><td>Services de secours quand un autre service est indisponible (dont les modèles de code de NEXORA ONE+) ; transcription audio, description d’images, génération d’images et de vidéos</td><td>Messages, extraits de fichiers, descriptions d’images et de vidéos</td></tr>
+<tr><td>Pollinations</td><td>Génération d’images en dernier recours, génération de vidéos (NEXORA OMNI V1.LITE)</td><td>Description de l’image ou de la vidéo demandée</td></tr>
 <tr><td>Tavily, Brave Search</td><td>Recherche web</td><td>Texte de votre question</td></tr>
 <tr><td>PayPal</td><td>Paiement des abonnements</td><td>Informations de paiement (traitées par PayPal)</td></tr>
 <tr><td>Meta (WhatsApp)</td><td>Acheminement des messages WhatsApp</td><td>Messages WhatsApp</td></tr>
@@ -229,7 +229,9 @@ td:first-child{color:var(--text);font-weight:500}
 <p>Selon la loi qui s’applique à votre pays, vous pouvez demander l’accès à vos données, leur correction, leur suppression, leur export, ou vous opposer à certains traitements.</p>
 <ul>
 <li><strong>Supprimer une conversation :</strong> depuis l’historique de l’application, faites un clic droit ou un appui long sur la conversation, puis confirmez.</li>
-<li><strong>Supprimer votre compte ou exercer un autre droit :</strong> écrivez à <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a> depuis l’adresse de votre compte. Nous pouvons vous demander de confirmer votre identité.</li>
+<li><strong>Exporter vos conversations :</strong> dans <strong>Paramètres, Données et historique</strong>, téléchargez une copie de l’historique enregistré sur votre appareil.</li>
+<li><strong>Supprimer votre compte :</strong> dans <strong>Paramètres, Sécurité</strong>, choisissez « Supprimer définitivement mon compte » et confirmez. Vous pouvez aussi nous écrire à <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a> depuis l’adresse de votre compte.</li>
+<li><strong>Exercer un autre droit :</strong> écrivez-nous à la même adresse. Nous pouvons vous demander de confirmer votre identité.</li>
 <li><strong>Retirer votre consentement :</strong> vous pouvez cesser d’utiliser une fonction (fichiers, voix, recherche web) à tout moment.</li>
 </ul>
 </section>
@@ -255,7 +257,7 @@ td:first-child{color:var(--text);font-weight:500}
 <ul>
 <li>E-mail : <a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a></li>
 <li>WhatsApp : <a href="https://wa.me/18096941434">+1 809-694-1434</a></li>
-<li>Centre d’assistance : <a href="help.html">help.html</a></li>
+<li><a href="support.html">Centre d’assistance</a></li>
 </ul>
 </section>
 
@@ -265,7 +267,7 @@ td:first-child{color:var(--text);font-weight:500}
 <footer class="site-footer">
   <div class="wrap">
     <span>© 2026 AITHER Intelligence</span>
-    <nav aria-label="Liens utiles"><a href="help.html">Assistance</a><a href="terms.html">Conditions</a><a href="privacy.html">Confidentialité</a><a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a></nav>
+    <nav aria-label="Liens utiles"><a href="support.html">Assistance</a><a href="terms.html">Conditions</a><a href="privacy.html">Confidentialité</a><a href="mailto:hello.aithergroup@gmail.com">hello.aithergroup@gmail.com</a></nav>
   </div>
 </footer>
 <script>
