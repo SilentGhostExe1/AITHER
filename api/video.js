@@ -1,7 +1,8 @@
 /* AITHER — NEXORA OMNI V1.LITE video API
- * v2.0.0
+ * v2.1.0
  * OWNER/ADMIN entitlement uses trusted Supabase app_metadata.role.
  * Commercial plan remains unchanged. No browser-supplied role is trusted.
+ * Legacy ULTRA email allowlist contains only hello.aithergroup@gmail.com.
  */
 "use strict";
 export const config = { maxDuration: 60 };
@@ -67,7 +68,7 @@ async function entitlement(user) {
   const role = trustedRole(user);
   if (role) return { role, fullAccess: true, planName: "FREE", plan: PLANS.FREE };
   const email = String(user.email || "").toLowerCase();
-  const legacyUltra = new Set(["hello.aithergroup@gmail.com","odsonbidonne@gmail.com","freeflix.api.support@gmail.com"]);
+  const legacyUltra = new Set(["hello.aithergroup@gmail.com"]);
   let planName = legacyUltra.has(email) ? "ULTRA" : "FREE";
   if (planName !== "ULTRA") {
     try {
@@ -120,16 +121,35 @@ async function startPollinations(prompt, duration) {
   if (!r.ok || !type.startsWith("video/")) throw new Error(`Pollinations: résultat vidéo non confirmé (${r.status}, ${type||"type inconnu"})`);
   return {status:"succeeded",videoUrl:url};
 }
+
+/* Magic Hour: create a project and retain its provider project ID for polling.
+ * Confirm request/response fields against the Magic Hour API version enabled
+ * for your account before production use.
+ */
 async function startMagic(prompt,duration) {
-  const key=process.env.MAGICHOUR_API_KEY;
-  if(!key) throw new Error("MAGICHOUR_API_KEY manquant");
-  const r=await fetchTimed(`${URLS.magic}/text-to-video`,{
-    method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
-    body:JSON.stringify({name:`nexora-${Date.now()}`,style:{prompt},end_seconds:Math.min(Number(duration)||5,10),orientation:"portrait"})
-  },18000);
-  const d=await readJson(r), id=d?.id||d?.data?.id||d?.video_project?.id;
-  if(!r.ok||!id) throw providerErr("Magic Hour",r,d);
-  return {status:"processing",jobId:String(id)};
+  const key = process.env.MAGICHOUR_API_KEY;
+  if (!key) throw new Error("MAGICHOUR_API_KEY manquant");
+
+  const r = await fetchTimed(`${URLS.magic}/text-to-video`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      Accept: "application/json"
+    },
+    body: JSON.stringify({
+      name: `AITHER-${Date.now()}`,
+      style: { prompt },
+      end_seconds: Math.min(Number(duration) || 5, 10),
+      aspect_ratio: "9:16"
+    })
+  }, 18000);
+
+  const d = await readJson(r);
+  const id = d?.id || d?.data?.id || d?.video_project?.id;
+  if (!r.ok || !id) throw providerErr("Magic Hour", r, d);
+
+  return { status: "processing", jobId: String(id) };
 }
 async function startZai(prompt) {
   const key=process.env.ZAI_API_KEY;
@@ -169,13 +189,55 @@ async function checkReplicate(id) {
   if(["failed","canceled"].includes(d.status)) return {status:"failed"};
   return {status:"processing"};
 }
+
+/* Accept common Magic Hour response shapes, including downloads[].url.
+ * A completed task without a returned URL stays processing so AITHER does
+ * not incorrectly mark it failed; logs retain status-shape diagnostics.
+ */
 async function checkMagic(id) {
-  const k=process.env.MAGICHOUR_API_KEY;if(!k)throw new Error("MAGICHOUR_API_KEY manquant");
-  const r=await fetchTimed(`${URLS.magic}/video-projects/${encodeURIComponent(id)}`,{headers:{Authorization:`Bearer ${k}`}},12000);
-  const d=await readJson(r);if(!r.ok||!d)throw providerErr("Magic Hour status",r,d);
-  const x=d.data||d,s=String(x.status||x.state||"").toLowerCase(),u=x.video_url||x.download_url||x.url||x.output?.url;
-  if(["complete","completed","succeeded","done"].includes(s))return u?{status:"succeeded",videoUrl:u}:{status:"failed"};
-  if(["failed","error","cancelled","canceled"].includes(s))return {status:"failed"};return {status:"processing"};
+  const key = process.env.MAGICHOUR_API_KEY;
+  if (!key) throw new Error("MAGICHOUR_API_KEY manquant");
+
+  const r = await fetchTimed(
+    `${URLS.magic}/video-projects/${encodeURIComponent(id)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${key}`,
+        Accept: "application/json"
+      }
+    },
+    12000
+  );
+
+  const d = await readJson(r);
+  if (!r.ok || !d) throw providerErr("Magic Hour status", r, d);
+
+  const x = d.data || d.video_project || d;
+  const status = String(x.status || x.state || "").toLowerCase();
+  const videoUrl =
+    x.downloads?.[0]?.url ||
+    x.download?.url ||
+    x.video_url ||
+    x.download_url ||
+    x.url ||
+    x.output?.url ||
+    x.result?.url ||
+    null;
+
+  if (["complete", "completed", "succeeded", "done", "success"].includes(status)) {
+    if (!videoUrl) {
+      console.warn("[VIDEO] Magic Hour completed but URL not present; response keys:", Object.keys(x || {}));
+      return { status: "processing" };
+    }
+    return { status: "succeeded", videoUrl };
+  }
+
+  if (["failed", "error", "cancelled", "canceled"].includes(status)) {
+    console.error("[VIDEO] Magic Hour task failed:", x.error || status);
+    return { status: "failed" };
+  }
+
+  return { status: "processing" };
 }
 async function checkZai(id) {
   const k=process.env.ZAI_API_KEY;if(!k)throw new Error("ZAI_API_KEY manquant");
