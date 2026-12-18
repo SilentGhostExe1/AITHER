@@ -100,16 +100,21 @@ const VIDEO_MODELS = {
 };
 function orderFor(prompt) {
   const p = prompt.toLowerCase();
-  return p.includes("danse") || p.includes("dance") || p.includes("combat") ||
+  const preferred = p.includes("danse") || p.includes("dance") || p.includes("combat") ||
     p.includes("fight") || p.includes("chante") || p.includes("sing") || p.length > 100
-    ? ["replicate-wan","replicate-minimax","magichour-t2v","pollinations-seedance","agnes-t2v","zai-cogvideox"]
-    : ["pollinations-seedance","magichour-t2v","replicate-wan","agnes-t2v","replicate-minimax","zai-cogvideox"];
+    ? ["replicate-wan","replicate-minimax","magichour-t2v","agnes-t2v"]
+    : ["magichour-t2v","replicate-wan","agnes-t2v","replicate-minimax"];
+  // Pollinations is currently the only fallback confirmed to have an API key
+  // and a documented video endpoint in this deployment.
+  return ["pollinations-seedance", ...preferred, "zai-cogvideox"];
 }
 function availableVideoModels(duration) {
-  const enabled = ["pollinations-seedance"];
+  const enabled = [];
+  if (process.env.POLLINATIONS_API_KEY) enabled.push("pollinations-seedance");
   if (process.env.REPLICATE_API_TOKEN) enabled.push("replicate-minimax", "replicate-wan");
   if (process.env.MAGICHOUR_API_KEY) enabled.push("magichour-t2v");
-  if (process.env.ZAI_API_KEY) enabled.push("zai-cogvideox");
+  // Z.ai stays out of rotation until an explicitly configured model ID is supplied.
+  if (process.env.ZAI_API_KEY && process.env.ZAI_VIDEO_MODEL) enabled.push("zai-cogvideox");
   if (process.env.AGNES_API_KEY) enabled.push("agnes-t2v");
   return enabled.filter(id => VIDEO_MODELS[id].maxDuration >= duration);
 }
@@ -203,14 +208,66 @@ async function startReplicate(slug, input) {
   if (!r.ok || !d?.id) throw providerErr("Replicate",r,d);
   return {status:"processing",jobId:String(d.id)};
 }
-async function startPollinations(prompt, duration) {
-  const seed = Math.floor(Math.random()*1000000);
-  const url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}?model=seedance&duration=${duration}&seed=${seed}`;
-  const r = await fetchTimed(url,{},35000);
-  const type = String(r.headers.get("content-type")||"").toLowerCase();
-  try { await r.body?.cancel(); } catch {}
-  if (!r.ok || !type.startsWith("video/")) throw new Error(`Pollinations: résultat vidéo non confirmé (${r.status}, ${type||"type inconnu"})`);
-  return {status:"succeeded",videoUrl:url};
+function encodeStoragePath(path) {
+  return String(path).split("/").map(encodeURIComponent).join("/");
+}
+async function uploadGeneratedVideo(userId, idempotencyKey, response) {
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const maxBytes = 50 * 1024 * 1024;
+  if (!bytes.length || bytes.byteLength > maxBytes) {
+    throw new Error(`Pollinations: taille vidéo invalide (${bytes.byteLength} octets; maximum 50 Mo)`);
+  }
+  const c = cfg();
+  const path = `${userId}/${idempotencyKey}.mp4`;
+  const r = await fetchTimed(`${c.url}/storage/v1/object/aither-videos/${encodeStoragePath(path)}`, {
+    method: "POST",
+    headers: {
+      apikey: c.service,
+      Authorization: `Bearer ${c.service}`,
+      "Content-Type": "video/mp4",
+      "x-upsert": "true",
+      "cache-control": "3600"
+    },
+    body: bytes
+  }, 15000);
+  const d = await readJson(r);
+  if (!r.ok) throw new Error(`Supabase Storage ${r.status}: ${String(d?.message || d?.error || "upload vidéo impossible").slice(0, 160)}`);
+  return path;
+}
+async function createSignedVideoUrl(path) {
+  const c = cfg();
+  const r = await fetchTimed(`${c.url}/storage/v1/object/sign/aither-videos/${encodeStoragePath(path)}`, {
+    method: "POST",
+    headers: {
+      apikey: c.service,
+      Authorization: `Bearer ${c.service}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ expiresIn: 604800 })
+  }, 10000);
+  const d = await readJson(r);
+  if (!r.ok) throw new Error(`Supabase Storage signed URL ${r.status}: ${String(d?.message || d?.error || "URL vidéo indisponible").slice(0, 140)}`);
+  const signed = d?.signedURL || d?.signedUrl;
+  if (!signed) throw new Error("Supabase Storage: URL signée absente");
+  if (/^https?:\/\//i.test(signed)) return signed;
+  if (signed.startsWith("/storage/v1/")) return `${c.url}${signed}`;
+  return `${c.url}/storage/v1${signed.startsWith("/") ? "" : "/"}${signed}`;
+}
+async function startPollinations(prompt, duration, context = {}) {
+  const key = process.env.POLLINATIONS_API_KEY;
+  if (!key) throw new Error("POLLINATIONS_API_KEY manquant");
+  const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}?model=bytedance%2Fseedance-2.5-flash&duration=${duration}&aspectRatio=9%3A16`;
+  const r = await fetchTimed(url, {
+    headers: { Authorization: `Bearer ${key}`, Accept: "video/mp4" }
+  }, 38000);
+  const type = String(r.headers.get("content-type") || "").toLowerCase();
+  if (!r.ok || (!type.startsWith("video/") && !type.includes("application/octet-stream"))) {
+    const detail = (await r.text().catch(() => "")).slice(0, 180);
+    throw new Error(`Pollinations ${r.status}: ${detail || type || "réponse vidéo invalide"}`);
+  }
+  const storagePath = await uploadGeneratedVideo(context.userId, context.idempotencyKey, r);
+  const videoUrl = await createSignedVideoUrl(storagePath);
+  return { status: "succeeded", videoUrl, storagePath };
 }
 
 /* Magic Hour: confirm request/response fields against the API version enabled for your account. */
@@ -229,8 +286,9 @@ async function startMagic(prompt,duration) {
 }
 async function startZai(prompt) {
   const key=process.env.ZAI_API_KEY;
-  if(!key) throw new Error("ZAI_API_KEY manquant");
-  const r=await fetchTimed(`${URLS.zai}/videos/generations`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model:"cogvideox-flash",prompt,size:"1280x720",fps:30})},18000);
+  const model=process.env.ZAI_VIDEO_MODEL;
+  if(!key || !model) throw new Error("ZAI_API_KEY ou ZAI_VIDEO_MODEL manquant");
+  const r=await fetchTimed(`${URLS.zai}/videos/generations`,{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({model,prompt,size:"1280x720",fps:30})},18000);
   const d=await readJson(r), id=d?.id||d?.task_id||d?.data?.id||d?.data?.task_id;
   if(!r.ok||!id) throw providerErr("Z.ai",r,d);
   return {status:"processing",jobId:String(id)};
@@ -332,20 +390,24 @@ async function start(user,body,res) {
   let rowId=inserted?.[0]?.id||null;
   if(!rowId){
     try{
-      const existing=(await db(`videos?user_id=eq.${encodeURIComponent(user.id)}&idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=id,status,provider_used,provider_job_id,video_url,duration,model_used&limit=1`)).data?.[0];
-      if(existing?.status==="succeeded"&&existing.video_url)return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,status:"succeeded",videoUrl:existing.video_url,rowId:existing.id,provider:existing.provider_used,plan:planName,duplicate:true,captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
+      const existing=(await db(`videos?user_id=eq.${encodeURIComponent(user.id)}&idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=id,status,provider_used,provider_job_id,video_url,storage_path,duration,model_used&limit=1`)).data?.[0];
+      if(existing?.status==="succeeded"&&(existing.storage_path||existing.video_url)){
+        const videoUrl=existing.storage_path?await createSignedVideoUrl(existing.storage_path):existing.video_url;
+        return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,status:"succeeded",videoUrl,rowId:existing.id,provider:existing.provider_used,plan:planName,duplicate:true,captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
+      }
       if(existing?.provider_job_id&&existing?.provider_used)return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,status:"processing",jobId:existing.provider_job_id,rowId:existing.id,provider:existing.provider_used,plan:planName,duplicate:true,captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
       return fail(res,409,"VIDEO_REQUEST_IN_PROGRESS","Cette génération est déjà en cours. Patiente quelques instants.",{rowId:existing?.id||null});
     }catch(err){return fail(res,503,"VIDEO_IDEMPOTENCY_CHECK_FAILED","Impossible de vérifier cette demande vidéo.");}
   }
   let job=null,provider=null,last=null;
-  for(const name of order){try{job=await START[name](finalPrompt,duration);provider=name;break;}catch(err){last=err;console.error(`[VIDEO] ${name}:`,err.message);}}
+  const providerContext = { userId: user.id, idempotencyKey };
+  for(const name of order){try{job=await START[name](finalPrompt,duration,providerContext);provider=name;break;}catch(err){last=err;console.error(`[VIDEO] ${name}:`,err.message);}}
   if(!job){
     if(rowId)await patchRow(rowId,user.id,{status:"failed"}).catch(()=>{});
     console.error("[VIDEO] providers exhausted:",last?.message||"unknown");
     return fail(res,502,"VIDEO_GENERATION_FAILED","Les fournisseurs vidéo sont temporairement indisponibles. Réessaie plus tard.");
   }
-  if(rowId)await patchRow(rowId,user.id,{provider_used:provider,provider_job_id:job.jobId||null,status:job.status,video_url:job.videoUrl||null,model_used:VIDEO_MODELS[provider].label}).catch(err=>console.error("[VIDEO] row update:",err.message));
+  if(rowId)await patchRow(rowId,user.id,{provider_used:provider,provider_job_id:job.jobId||null,status:job.status,video_url:job.videoUrl||null,storage_path:job.storagePath||null,model_used:VIDEO_MODELS[provider].label}).catch(err=>console.error("[VIDEO] row update:",err.message));
   return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,routerReason:route.reason,status:job.status,videoUrl:job.videoUrl||null,jobId:job.jobId||null,rowId,provider,duration,requestedDuration:requestedSeconds,durationAdjusted,plan:planName,role,fullAccess,creditsLeftToday:fullAccess?null:Math.max(0,plan.videos_per_day-used-1),captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
 }
 async function status(user,body,res) {
@@ -353,12 +415,15 @@ async function status(user,body,res) {
   if(typeof jobId!=="string"||!SAFE_ID.test(jobId)||typeof rowId!=="string"||!SAFE_ID.test(rowId)||typeof provider!=="string"||!PROVIDERS.has(provider))
     return fail(res,400,"INVALID_STATUS_REQUEST","Suivi invalide.");
   let rows;
-  try{rows=(await db(`videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}&select=id,provider_used,provider_job_id,status,video_url,model_used&limit=1`)).data;}
+  try{rows=(await db(`videos?id=eq.${encodeURIComponent(rowId)}&user_id=eq.${encodeURIComponent(user.id)}&select=id,provider_used,provider_job_id,status,video_url,storage_path,model_used&limit=1`)).data;}
   catch(err){console.error("[VIDEO] status lookup:",err.message);return fail(res,503,"STATUS_LOOKUP_FAILED","Impossible de vérifier cette tâche.");}
   const row=rows?.[0];
   if(!row||row.provider_used!==provider||(row.provider_job_id&&row.provider_job_id!==jobId))
     return fail(res,404,"VIDEO_TASK_NOT_FOUND","Cette tâche vidéo est introuvable.");
-  if(row.status==="succeeded"&&row.video_url)return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,status:"succeeded",videoUrl:row.video_url,captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
+  if(row.status==="succeeded"&&(row.storage_path||row.video_url)){
+    const videoUrl=row.storage_path?await createSignedVideoUrl(row.storage_path):row.video_url;
+    return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,status:"succeeded",videoUrl,captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
+  }
   if(!CHECK[provider])return fail(res,400,"PROVIDER_NOT_POLLABLE","Ce fournisseur ne prend pas en charge le suivi.");
   let result;
   try{result=await CHECK[provider](jobId);}catch(err){console.error(`[VIDEO] poll ${provider}:`,err.message);return fail(res,502,"VIDEO_STATUS_UNAVAILABLE","Le statut de la vidéo est temporairement indisponible.");}
