@@ -1,5 +1,5 @@
 /* AITHER — NEXORA OMNI V1.LITE video API
- * v3.1.0 — AI video routing, duration handling, idempotency, Gemini key failover
+ * v3.2.0 — AI routing, provider cooldowns, idempotency, Gemini key failover
  * OWNER/ADMIN entitlement uses trusted Supabase app_metadata.role.
  * Commercial plan remains unchanged. No browser-supplied role is trusted.
  * Legacy ULTRA email allowlist contains only hello.aithergroup@gmail.com.
@@ -118,6 +118,85 @@ function availableVideoModels(duration) {
   if (process.env.AGNES_API_KEY) enabled.push("agnes-t2v");
   return enabled.filter(id => VIDEO_MODELS[id].maxDuration >= duration);
 }
+
+// Persistent circuit breaker: provider failures are stored server-side in Supabase,
+// so new Vercel instances do not immediately hammer a provider that just rejected us.
+const PROVIDER_COOLDOWN_MS = {
+  402: 6 * 60 * 60 * 1000, // provider balance/credits exhausted
+  401: 6 * 60 * 60 * 1000,
+  403: 6 * 60 * 60 * 1000,
+  404: 6 * 60 * 60 * 1000, // endpoint/model configuration problem
+  429: 90 * 1000,          // rate limited
+  503: 60 * 1000,          // provider temporarily unavailable / queue full
+  502: 60 * 1000,
+  504: 60 * 1000,
+  408: 30 * 1000
+};
+function providerFailureStatus(error) {
+  const match = String(error?.message || error || "").match(/\b(400|401|402|403|404|408|429|500|502|503|504)\b/);
+  return match ? Number(match[1]) : null;
+}
+function providerCooldownMs(error) {
+  const status = providerFailureStatus(error);
+  if (status && PROVIDER_COOLDOWN_MS[status]) return PROVIDER_COOLDOWN_MS[status];
+  if (/timeout|timed out|aborted|fetch failed|ECONNRESET|ETIMEDOUT/i.test(String(error?.message || error || ""))) return 30 * 1000;
+  return 0;
+}
+async function healthyVideoModels(duration) {
+  const configured = availableVideoModels(duration);
+  if (!configured.length) return [];
+  try {
+    const filter = configured.join(",");
+    const rows = (await db(`video_provider_health?provider=in.(${filter})&select=provider,disabled_until`)).data || [];
+    const now = Date.now();
+    const paused = new Map(rows.filter(row => row.disabled_until && Date.parse(row.disabled_until) > now)
+      .map(row => [row.provider, Date.parse(row.disabled_until)]));
+    const healthy = configured.filter(id => !paused.has(id));
+    if (paused.size) {
+      console.warn("[VIDEO ROUTER] Providers temporarily paused:",
+        [...paused.entries()].map(([id, until]) => `${id} until ${new Date(until).toISOString()}`).join(", "));
+    }
+    return healthy;
+  } catch (error) {
+    // Fail open if the health table is temporarily unreachable; generation can still proceed.
+    console.warn("[VIDEO ROUTER] provider health lookup unavailable; using configured providers:", error.message);
+    return configured;
+  }
+}
+async function recordProviderFailure(provider, error) {
+  const cooldown = providerCooldownMs(error);
+  if (!cooldown) return;
+  const status = providerFailureStatus(error);
+  const now = new Date();
+  const row = {
+    provider,
+    disabled_until: new Date(now.getTime() + cooldown).toISOString(),
+    last_status: status,
+    last_error: String(error?.message || error || "provider error").slice(0, 240),
+    updated_at: now.toISOString()
+  };
+  try {
+    await db("video_provider_health?on_conflict=provider", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(row)
+    });
+    console.warn(`[VIDEO ROUTER] ${provider} paused for ${Math.round(cooldown / 1000)}s after ${status || "network"} failure.`);
+  } catch (writeError) {
+    console.error("[VIDEO ROUTER] could not persist provider cooldown:", writeError.message);
+  }
+}
+async function clearProviderFailure(provider) {
+  try {
+    await db(`video_provider_health?provider=eq.${encodeURIComponent(provider)}`, {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ disabled_until: null, last_status: null, last_error: null, updated_at: new Date().toISOString() })
+    });
+  } catch (error) {
+    console.warn("[VIDEO ROUTER] could not clear provider cooldown:", error.message);
+  }
+}
 function requestedDuration(prompt, maxDuration) {
   const match = String(prompt).match(/\b(\d{1,2})\s*(?:s|sec|secs|secondes?|seconds?)\b/i);
   const requested = match ? Number(match[1]) : maxDuration;
@@ -128,9 +207,12 @@ function requestedDuration(prompt, maxDuration) {
  * Vercel Production environment variables: GEMINI_API_KEY and GEMINI_API_KEY_2.
  * If the first key errors, is rate-limited, or returns an unusable answer, try key 2.
  */
-async function chooseVideoModel(prompt, duration) {
-  const available = availableVideoModels(duration);
-  if (!available.length) throw new Error("Aucun moteur vidéo configuré ne prend en charge cette durée.");
+async function chooseVideoModel(prompt, duration, healthyCandidates = null) {
+  const configured = availableVideoModels(duration);
+  if (!configured.length) throw new Error("Aucun moteur vidéo configuré ne prend en charge cette durée.");
+  const candidates = healthyCandidates || await healthyVideoModels(duration);
+  const available = candidates.filter(id => configured.includes(id));
+  if (!available.length) throw new Error("Tous les fournisseurs vidéo configurés sont temporairement en pause après des erreurs récentes. Réessaie dans quelques minutes.");
   const fallback = orderFor(prompt).filter(id => available.includes(id));
   const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2]
     .map(value => String(value || "").trim())
@@ -369,7 +451,8 @@ async function start(user,body,res) {
   }
   const maxDuration = fullAccess ? 15 : plan.duration;
   const requestedSeconds = requestedDuration(prompt, maxDuration);
-  const availableForDuration = availableVideoModels(3);
+  const availableForDuration = await healthyVideoModels(3);
+  if (!availableForDuration.length) return fail(res,503,"NO_VIDEO_PROVIDER_AVAILABLE","Aucun fournisseur vidéo n'est actuellement disponible. Réessaie plus tard.");
   const configuredMax = Math.max(...availableForDuration.map(id => VIDEO_MODELS[id].maxDuration));
   const duration = Math.min(requestedSeconds, configuredMax);
   const durationAdjusted = duration !== requestedSeconds;
@@ -377,7 +460,7 @@ async function start(user,body,res) {
   if(!idempotencyKey)return fail(res,400,"IDEMPOTENCY_KEY_REQUIRED","Identifiant de génération manquant. Réessaie depuis le chat.");
   const finalPrompt=prompt.replace(/\bfoot\b/gi,"soccer").replace(/\bfootball\b/gi,"soccer");
   let route;
-  try{route=await chooseVideoModel(prompt,duration);}catch(err){return fail(res,503,"VIDEO_ROUTER_UNAVAILABLE",err.message||"Aucun moteur vidéo disponible.");}
+  try{route=await chooseVideoModel(prompt,duration,availableForDuration);}catch(err){return fail(res,503,"VIDEO_ROUTER_UNAVAILABLE",err.message||"Aucun moteur vidéo disponible.");}
   const order=route.order;
   console.log(`[VIDEO] role=${role||"USER"} plan=${planName} duration=${duration}s aiModel=${route.selected} reason=${route.reason}; order=${order.join(" -> ")}`);
   let inserted;
@@ -401,7 +484,18 @@ async function start(user,body,res) {
   }
   let job=null,provider=null,last=null;
   const providerContext = { userId: user.id, idempotencyKey };
-  for(const name of order){try{job=await START[name](finalPrompt,duration,providerContext);provider=name;break;}catch(err){last=err;console.error(`[VIDEO] ${name}:`,err.message);}}
+  for(const name of order){
+    try{
+      job=await START[name](finalPrompt,duration,providerContext);
+      provider=name;
+      await clearProviderFailure(name);
+      break;
+    }catch(err){
+      last=err;
+      console.error(`[VIDEO] ${name}:`,err.message);
+      await recordProviderFailure(name,err);
+    }
+  }
   if(!job){
     if(rowId)await patchRow(rowId,user.id,{status:"failed"}).catch(()=>{});
     console.error("[VIDEO] providers exhausted:",last?.message||"unknown");
