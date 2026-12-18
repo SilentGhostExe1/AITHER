@@ -1,5 +1,5 @@
 /* AITHER — NEXORA OMNI V1.LITE video API
- * v3.2.0 — AI routing, provider cooldowns, idempotency, Gemini key failover
+ * v3.3.0 — Magic Hour WAN 2.2 + MiniMax H3, AI routing, provider cooldowns
  * OWNER/ADMIN entitlement uses trusted Supabase app_metadata.role.
  * Commercial plan remains unchanged. No browser-supplied role is trusted.
  * Legacy ULTRA email allowlist contains only hello.aithergroup@gmail.com.
@@ -19,7 +19,7 @@ const URLS = {
   zai: "https://api.z.ai/api/paas/v4",
   agnes: "https://apihub.agnes-ai.com/v1"
 };
-const PROVIDERS = new Set(["pollinations-seedance","replicate-minimax","replicate-wan","magichour-t2v","zai-cogvideox","agnes-t2v"]);
+const PROVIDERS = new Set(["pollinations-seedance","replicate-minimax","replicate-wan","magichour-t2v","magichour-wan22","magichour-minimaxh3","zai-cogvideox","agnes-t2v"]);
 const SAFE_ID = /^[0-9a-zA-Z_-]{1,100}$/;
 
 function fail(res, status, code, error, extra = {}) {
@@ -94,40 +94,39 @@ const VIDEO_MODELS = {
   "pollinations-seedance": { label: "Seedance", maxDuration: 10, strengths: "scènes cinématiques, paysages, ambiance, mouvement général" },
   "replicate-minimax": { label: "MiniMax Video", maxDuration: 6, strengths: "mouvement humain, danse, scènes dynamiques" },
   "replicate-wan": { label: "Wan 2.5", maxDuration: 10, strengths: "mouvement complexe, caméra, scènes détaillées" },
-  "magichour-t2v": { label: "Magic Hour Text-to-Video", maxDuration: 10, strengths: "texte vers vidéo, style visuel et scènes narratives" },
+  "magichour-t2v": { label: "Magic Hour Legacy", maxDuration: 10, strengths: "ancien endpoint Magic Hour conservé en compatibilité" },
+  "magichour-wan22": { label: "Magic Hour WAN 2.2", maxDuration: 15, strengths: "mouvements physiques, action, mouvements de caméra, scènes cinématiques" },
+  "magichour-minimaxh3": { label: "Magic Hour MiniMax H3", maxDuration: 30, strengths: "scènes narratives, mouvements humains, références visuelles et audio natif disponible" },
   "zai-cogvideox": { label: "CogVideoX", maxDuration: 5, strengths: "clips courts, scènes simples" },
   "agnes-t2v": { label: "Agnes Video", maxDuration: 8, strengths: "clips courts, rendu polyvalent" }
 };
 function orderFor(prompt) {
   const p = prompt.toLowerCase();
-  const preferred = p.includes("danse") || p.includes("dance") || p.includes("combat") ||
-    p.includes("fight") || p.includes("chante") || p.includes("sing") || p.length > 100
-    ? ["replicate-wan","replicate-minimax","magichour-t2v","agnes-t2v"]
-    : ["magichour-t2v","replicate-wan","agnes-t2v","replicate-minimax"];
-  // Pollinations is currently the only fallback confirmed to have an API key
-  // and a documented video endpoint in this deployment.
+  const expressive = p.includes("danse") || p.includes("dance") || p.includes("combat") ||
+    p.includes("fight") || p.includes("chante") || p.includes("sing") || p.length > 100;
+  const preferred = expressive
+    ? ["magichour-minimaxh3","magichour-wan22","replicate-wan","replicate-minimax","agnes-t2v"]
+    : ["magichour-wan22","magichour-minimaxh3","replicate-wan","agnes-t2v","replicate-minimax"];
   return ["pollinations-seedance", ...preferred, "zai-cogvideox"];
 }
 function availableVideoModels(duration) {
   const enabled = [];
   if (process.env.POLLINATIONS_API_KEY) enabled.push("pollinations-seedance");
   if (process.env.REPLICATE_API_TOKEN) enabled.push("replicate-minimax", "replicate-wan");
-  if (process.env.MAGICHOUR_API_KEY) enabled.push("magichour-t2v");
-  // Z.ai stays out of rotation until an explicitly configured model ID is supplied.
+  if (process.env.MAGICHOUR_API_KEY) enabled.push("magichour-wan22", "magichour-minimaxh3");
   if (process.env.ZAI_API_KEY && process.env.ZAI_VIDEO_MODEL) enabled.push("zai-cogvideox");
   if (process.env.AGNES_API_KEY) enabled.push("agnes-t2v");
   return enabled.filter(id => VIDEO_MODELS[id].maxDuration >= duration);
 }
 
-// Persistent circuit breaker: provider failures are stored server-side in Supabase,
-// so new Vercel instances do not immediately hammer a provider that just rejected us.
+// Persistent circuit breaker: provider failures are stored server-side in Supabase.
 const PROVIDER_COOLDOWN_MS = {
-  402: 6 * 60 * 60 * 1000, // provider balance/credits exhausted
+  402: 6 * 60 * 60 * 1000,
   401: 6 * 60 * 60 * 1000,
   403: 6 * 60 * 60 * 1000,
-  404: 6 * 60 * 60 * 1000, // endpoint/model configuration problem
-  429: 90 * 1000,          // rate limited
-  503: 60 * 1000,          // provider temporarily unavailable / queue full
+  404: 6 * 60 * 60 * 1000,
+  429: 90 * 1000,
+  503: 60 * 1000,
   502: 60 * 1000,
   504: 60 * 1000,
   408: 30 * 1000
@@ -158,7 +157,6 @@ async function healthyVideoModels(duration) {
     }
     return healthy;
   } catch (error) {
-    // Fail open if the health table is temporarily unreachable; generation can still proceed.
     console.warn("[VIDEO ROUTER] provider health lookup unavailable; using configured providers:", error.message);
     return configured;
   }
@@ -202,11 +200,14 @@ function requestedDuration(prompt, maxDuration) {
   const requested = match ? Number(match[1]) : maxDuration;
   return Math.max(3, Math.min(Number.isFinite(requested) ? requested : maxDuration, maxDuration));
 }
+function magicDuration(model, seconds) {
+  const n = Math.max(3, Math.floor(Number(seconds) || 5));
+  if (model === "minimax-h3") return Math.min(n, 30);
+  const allowed = [3,4,5,6,7,8,9,10,15];
+  return allowed.reduce((best, value) => Math.abs(value - n) < Math.abs(best - n) ? value : best, allowed[0]);
+}
 
-/* Gemini is used only to select a video provider; it does not generate the video.
- * Vercel Production environment variables: GEMINI_API_KEY and GEMINI_API_KEY_2.
- * If the first key errors, is rate-limited, or returns an unusable answer, try key 2.
- */
+/* Gemini chooses the video provider; it does not generate the video. */
 async function chooseVideoModel(prompt, duration, healthyCandidates = null) {
   const configured = availableVideoModels(duration);
   if (!configured.length) throw new Error("Aucun moteur vidéo configuré ne prend en charge cette durée.");
@@ -215,36 +216,25 @@ async function chooseVideoModel(prompt, duration, healthyCandidates = null) {
   if (!available.length) throw new Error("Tous les fournisseurs vidéo configurés sont temporairement en pause après des erreurs récentes. Réessaie dans quelques minutes.");
   const fallback = orderFor(prompt).filter(id => available.includes(id));
   const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2]
-    .map(value => String(value || "").trim())
-    .filter(Boolean);
-
+    .map(value => String(value || "").trim()).filter(Boolean);
   if (!keys.length) {
     console.warn("[VIDEO ROUTER] Aucune clé Gemini configurée; utilisation du routage de secours.");
     return { order: fallback, selected: fallback[0], reason: "routage de secours (Gemini non configuré)" };
   }
-
   const choices = available.map(id => ({
-    id, model: VIDEO_MODELS[id].label,
-    strengths: VIDEO_MODELS[id].strengths,
+    id, model: VIDEO_MODELS[id].label, strengths: VIDEO_MODELS[id].strengths,
     maxDuration: VIDEO_MODELS[id].maxDuration
   }));
   const instruction = `Tu es le routeur de moteurs vidéo d'AITHER. Choisis le meilleur moteur parmi cette liste pour répondre à la demande. Tu ne peux choisir qu'un id présent dans la liste. Priorise la fidélité au prompt, le type de mouvement, le style et la durée. Retourne uniquement un JSON compact: {"provider":"id","reason":"raison courte"}.\nDurée demandée: ${duration} secondes.\nMoteurs disponibles: ${JSON.stringify(choices)}\nDemande utilisateur: ${String(prompt).slice(0,1800)}`;
-
   for (let index = 0; index < keys.length; index++) {
     try {
       const r = await fetchTimed(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(keys[index])}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: instruction }] }],
-            generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
-          })
-        },
+        { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: instruction }] }],
+            generationConfig: { temperature: 0.1, responseMimeType: "application/json" } }) },
         8500
       );
-
       const d = await readJson(r);
       if (!r.ok) {
         const providerMessage = d?.error?.message || d?.message || `HTTP ${r.status}`;
@@ -252,26 +242,17 @@ async function chooseVideoModel(prompt, duration, healthyCandidates = null) {
         console.warn("[VIDEO ROUTER] Gemini response:", String(providerMessage).slice(0, 180));
         continue;
       }
-
       const raw = d?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join(" ") || "";
-      if (!raw.trim()) {
-        console.warn(`[VIDEO ROUTER] Gemini key ${index + 1} returned no candidate text; trying next key if available.`);
-        continue;
-      }
+      if (!raw.trim()) continue;
       const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
       const parsed = JSON.parse(cleaned);
       const selected = available.includes(parsed.provider) ? parsed.provider : fallback[0];
-      const ordered = [selected, ...fallback.filter(id => id !== selected)];
-      return {
-        order: ordered,
-        selected,
-        reason: String(parsed.reason || "choix IA").slice(0, 120)
-      };
+      return { order: [selected, ...fallback.filter(id => id !== selected)], selected,
+        reason: String(parsed.reason || "choix IA").slice(0, 120) };
     } catch (err) {
       console.warn(`[VIDEO ROUTER] Gemini key ${index + 1} failed:`, String(err?.message || err).slice(0, 180));
     }
   }
-
   console.warn("[VIDEO ROUTER] Les deux tentatives Gemini ont échoué; routage de secours activé.");
   return { order: fallback, selected: fallback[0], reason: "routage de secours (Gemini indisponible)" };
 }
@@ -303,13 +284,8 @@ async function uploadGeneratedVideo(userId, idempotencyKey, response) {
   const path = `${userId}/${idempotencyKey}.mp4`;
   const r = await fetchTimed(`${c.url}/storage/v1/object/aither-videos/${encodeStoragePath(path)}`, {
     method: "POST",
-    headers: {
-      apikey: c.service,
-      Authorization: `Bearer ${c.service}`,
-      "Content-Type": "video/mp4",
-      "x-upsert": "true",
-      "cache-control": "3600"
-    },
+    headers: { apikey: c.service, Authorization: `Bearer ${c.service}`, "Content-Type": "video/mp4",
+      "x-upsert": "true", "cache-control": "3600" },
     body: bytes
   }, 15000);
   const d = await readJson(r);
@@ -319,12 +295,7 @@ async function uploadGeneratedVideo(userId, idempotencyKey, response) {
 async function createSignedVideoUrl(path) {
   const c = cfg();
   const r = await fetchTimed(`${c.url}/storage/v1/object/sign/aither-videos/${encodeStoragePath(path)}`, {
-    method: "POST",
-    headers: {
-      apikey: c.service,
-      Authorization: `Bearer ${c.service}`,
-      "Content-Type": "application/json"
-    },
+    method: "POST", headers: { apikey: c.service, Authorization: `Bearer ${c.service}`, "Content-Type": "application/json" },
     body: JSON.stringify({ expiresIn: 604800 })
   }, 10000);
   const d = await readJson(r);
@@ -339,9 +310,7 @@ async function startPollinations(prompt, duration, context = {}) {
   const key = process.env.POLLINATIONS_API_KEY;
   if (!key) throw new Error("POLLINATIONS_API_KEY manquant");
   const url = `https://gen.pollinations.ai/video/${encodeURIComponent(prompt)}?model=bytedance%2Fseedance-2.5-flash&duration=${duration}&aspectRatio=9%3A16`;
-  const r = await fetchTimed(url, {
-    headers: { Authorization: `Bearer ${key}`, Accept: "video/mp4" }
-  }, 38000);
+  const r = await fetchTimed(url, { headers: { Authorization: `Bearer ${key}`, Accept: "video/mp4" } }, 38000);
   const type = String(r.headers.get("content-type") || "").toLowerCase();
   if (!r.ok || (!type.startsWith("video/") && !type.includes("application/octet-stream"))) {
     const detail = (await r.text().catch(() => "")).slice(0, 180);
@@ -352,18 +321,27 @@ async function startPollinations(prompt, duration, context = {}) {
   return { status: "succeeded", videoUrl, storagePath };
 }
 
-/* Magic Hour: confirm request/response fields against the API version enabled for your account. */
-async function startMagic(prompt,duration) {
+/* Magic Hour uses an explicit model ID so the platform does not silently pick its default. */
+async function startMagic(prompt, duration, model = "wan-2.2") {
   const key = process.env.MAGICHOUR_API_KEY;
   if (!key) throw new Error("MAGICHOUR_API_KEY manquant");
+  const seconds = magicDuration(model, duration);
   const r = await fetchTimed(`${URLS.magic}/text-to-video`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ name: `AITHER-${Date.now()}`, style: { prompt }, end_seconds: Math.min(Number(duration) || 5, 10), aspect_ratio: "9:16" })
+    body: JSON.stringify({
+      name: `AITHER-${model}-${Date.now()}`,
+      model,
+      style: { prompt },
+      end_seconds: seconds,
+      resolution: "480p",
+      aspect_ratio: "9:16",
+      audio: false
+    })
   }, 18000);
   const d = await readJson(r);
   const id = d?.id || d?.data?.id || d?.video_project?.id;
-  if (!r.ok || !id) throw providerErr("Magic Hour", r, d);
+  if (!r.ok || !id) throw providerErr(`Magic Hour ${model}`, r, d);
   return { status: "processing", jobId: String(id) };
 }
 async function startZai(prompt) {
@@ -387,7 +365,11 @@ const START = {
   "pollinations-seedance":startPollinations,
   "replicate-minimax":p=>startReplicate("minimax/video-01",{prompt:p,prompt_optimizer:true}),
   "replicate-wan":(p,d)=>startReplicate("wan-video/wan-2.5-t2v",{prompt:p,duration:d,aspect_ratio:"9:16"}),
-  "magichour-t2v":startMagic, "zai-cogvideox":startZai, "agnes-t2v":startAgnes
+  "magichour-t2v":(p,d)=>startMagic(p,d,"wan-2.2"),
+  "magichour-wan22":(p,d)=>startMagic(p,d,"wan-2.2"),
+  "magichour-minimaxh3":(p,d)=>startMagic(p,d,"minimax-h3"),
+  "zai-cogvideox":startZai,
+  "agnes-t2v":startAgnes
 };
 async function checkReplicate(id) {
   const t=process.env.REPLICATE_API_TOKEN;
@@ -434,7 +416,8 @@ async function checkAgnes(id) {
 }
 const CHECK = {
   "replicate-minimax":checkReplicate,"replicate-wan":checkReplicate,
-  "magichour-t2v":checkMagic,"zai-cogvideox":checkZai,"agnes-t2v":checkAgnes
+  "magichour-t2v":checkMagic,"magichour-wan22":checkMagic,"magichour-minimaxh3":checkMagic,
+  "zai-cogvideox":checkZai,"agnes-t2v":checkAgnes
 };
 async function patchRow(id,uid,patch) {
   return db(`videos?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(uid)}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify(patch)});
