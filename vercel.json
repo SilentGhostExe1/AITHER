@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "functions": {
+    "api/chat.js": {
+      "maxDuration": 300
+    }
+  },
+  "routes": [
+    {
+      "src": "^/$",
+      "dest": "/landing.html"
+    },
+    {
+      "src": "^/app/?$",
+      "dest": "/app.html"
+    },
+    {
+      "src": "^/index\\.html$",
+      "dest": "/app.html"
+    },
+    {
+      "handle": "filesystem"
+    }
+  ]
+}
