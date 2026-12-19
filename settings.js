@@ -1,6 +1,6 @@
 /* =====================================================
    AITHER — SETTINGS
-   Version 2.5.0
+   Version 4.0.0
 
    Account • Preferences • Subscription • Data
    Security • Account deletion • PWA • Updates • Legal
@@ -12,7 +12,7 @@ window.AITHER = window.AITHER || {};
 window.AITHER.Settings = (() => {
     const CONFIG = {
         company: "AITHER",
-        appVersion: "1.2.4",
+        appVersion: "4.0.0",
         versionUrl: "/version.json",
         checkEveryMs: 5 * 60 * 1000,
         supportEmail: "hello.aithergroup@gmail.com",
