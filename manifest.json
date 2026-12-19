@@ -1,9 +1,9 @@
 {
-  "name": "AITHER — NEXORA ONE",
+  "name": "AITHER — Espace intelligent",
   "short_name": "AITHER",
-  "description": "AITHER, la plateforme de l'assistant NEXORA ONE.",
-  "id": "/",
-  "start_url": "/",
+  "description": "AITHER — AI models, tools and creative workspace.",
+  "id": "/app",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#090a0d",
