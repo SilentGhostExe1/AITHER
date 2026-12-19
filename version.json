@@ -1,5 +1,5 @@
 {
-  "version": "1.2.4",
-  "releaseDate": "2026-12-09",
-  "notes": "Amélioration du système d'abonnement et corrections de bugs pour rendre l'utilisation plus flexibles."
+  "version": "4.0.0",
+  "releaseDate": "2026-12-18",
+  "notes": "Mise à jour majeure d’AITHER : ajout de la landing page multilingue et responsive, harmonisation de l’interface et corrections de bugs."
 }
