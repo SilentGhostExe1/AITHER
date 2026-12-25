@@ -1,6 +1,7 @@
 /* =====================================================
    AITHER — SUBSCRIPTION + ADMIN API
-   Version 1.2.0
+   Version 2.0.0
+   Plans : FREE, PRO, ULTRA, PREMIUM, STUDIO
    Admin endpoints are multiplexed here to stay within
    the Vercel Hobby serverless-function limit.
 ===================================================== */
@@ -9,7 +10,7 @@
 
 export const config = { maxDuration: 30 };
 
-const VALID_PLANS = new Set(["FREE", "PRO", "ULTRA"]);
+const VALID_PLANS = new Set(["FREE", "PRO", "ULTRA", "PREMIUM", "STUDIO"]);
 const VALID_ROLES = new Set(["USER", "ADMIN", "OWNER"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -231,6 +232,8 @@ async function handleAdmin(req, res) {
                 free: users.filter(item => item.plan === "FREE").length,
                 pro: users.filter(item => item.plan === "PRO").length,
                 ultra: users.filter(item => item.plan === "ULTRA").length,
+                premium: users.filter(item => item.plan === "PREMIUM").length,
+                studio: users.filter(item => item.plan === "STUDIO").length,
                 admins: users.filter(item => item.role === "ADMIN").length,
                 owners: users.filter(item => item.role === "OWNER").length
             }
@@ -341,7 +344,7 @@ export default async function handler(req, res) {
                 pendingPlan: pendingPlan || null,
                 accessRole,
                 fullPlatformAccess: hasFullPlatformAccess,
-                entitlementPlan: hasFullPlatformAccess ? "ULTRA" : currentPlan
+                entitlementPlan: hasFullPlatformAccess ? "STUDIO" : currentPlan
             });
         }
 
@@ -369,17 +372,9 @@ export default async function handler(req, res) {
             });
         }
 
-        const autoActivate = process.env.AITHER_AUTO_ACTIVATE === "1";
-        if (autoActivate) {
-            await setUserPlan(user.id, requested, true);
-            console.warn("[AITHER SUB] AUTO-ACTIVATE:", user.id, "→", requested);
-            return res.status(200).json({
-                success: true,
-                status: "activated",
-                plan: requested
-            });
-        }
-
+        // Un plan payant ne s'active JAMAIS depuis cette route.
+        // Activation uniquement après confirmation PayPal côté serveur
+        // (voir paypal-checkout / webhook).
         await setPendingPlan(user.id, requested);
         console.log("[AITHER SUB] Pending request:", user.id, "→", requested);
 
