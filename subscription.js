@@ -1,8 +1,7 @@
-
 /* =====================================================
    AITHER — SUBSCRIPTION SYSTEM
-   Version 3.0.0
-   Restored subscription interface
+   Version 4.0.0
+   Plans en crédits vidéo par mois
 ===================================================== */
 
 "use strict";
@@ -27,32 +26,63 @@
                 features: [
                     "Accès à NEXORA ONE",
                     "Historique des conversations",
-                    "Utilisation gratuite"
+                    "Utilisation gratuite",
+                    "Pas de génération vidéo"
                 ]
             },
             {
                 id: "PRO",
                 name: "PRO",
                 price: "3",
-                description: "Pour une utilisation plus avancée.",
-                popular: true,
+                description: "Pour découvrir la vidéo IA avec son.",
                 features: [
                     "Tout FREE",
-                    "Accès aux modèles avancés",
+                    "3 crédits vidéo / mois",
+                    "Vidéos de 8 secondes avec son",
+                    "Qualité 720p",
                     "Recherche Web",
-                    "Pièces jointes",
-                    "Limites élargies"
+                    "Pièces jointes"
                 ]
             },
             {
                 id: "ULTRA",
                 name: "ULTRA",
                 price: "5",
-                description: "L'expérience AITHER supérieure.",
+                description: "Pour créer régulièrement.",
                 features: [
                     "Tout PRO",
-                    "Accès aux fonctionnalités avancées",
+                    "5 crédits vidéo / mois",
+                    "Vidéos de 8 secondes avec son",
+                    "Qualité 720p",
                     "Génération d'images",
+                    "Limites élargies"
+                ]
+            },
+            {
+                id: "PREMIUM",
+                name: "PREMIUM",
+                price: "10",
+                description: "Le meilleur rapport prix / vidéos.",
+                popular: true,
+                features: [
+                    "Tout ULTRA",
+                    "12 crédits vidéo / mois",
+                    "Vidéos de 8 secondes avec son",
+                    "Qualité 720p",
+                    "Limites maximales",
+                    "Support prioritaire"
+                ]
+            },
+            {
+                id: "STUDIO",
+                name: "STUDIO",
+                price: "20",
+                description: "Pour les créateurs intensifs.",
+                features: [
+                    "Tout PREMIUM",
+                    "30 crédits vidéo / mois",
+                    "Vidéos de 8 secondes avec son",
+                    "Qualité 720p",
                     "Limites maximales",
                     "Support prioritaire"
                 ]
@@ -144,7 +174,7 @@
 
             planId = String(planId || "").toUpperCase();
 
-            if (!["FREE", "PRO", "ULTRA"].includes(planId)) {
+            if (!["FREE", "PRO", "ULTRA", "PREMIUM", "STUDIO"].includes(planId)) {
                 return;
             }
 
@@ -260,6 +290,8 @@
                          class="aither-subscription-plans"></div>
 
                     <p class="aither-subscription-notice">
+                        1 crédit = 1 vidéo générée. Les crédits se renouvellent
+                        chaque mois et ne sont pas reportés au mois suivant.
                         Les paiements sont traités par PayPal.
                         Un paiement doit être confirmé par le serveur
                         avant l'activation d'un forfait.
@@ -291,7 +323,7 @@
 
                 .aither-subscription-panel {
                     width:100%;
-                    max-width:1000px;
+                    max-width:1220px;
                     max-height:90vh;
                     overflow-y:auto;
                     padding:28px;
@@ -369,15 +401,15 @@
 
                 .aither-subscription-plans {
                     display:grid;
-                    grid-template-columns:repeat(3,minmax(0,1fr));
-                    gap:15px;
+                    grid-template-columns:repeat(5,minmax(0,1fr));
+                    gap:13px;
                 }
 
                 .aither-plan-card {
                     position:relative;
                     display:flex;
                     flex-direction:column;
-                    padding:22px 18px;
+                    padding:22px 16px;
                     border:1px solid rgba(255,255,255,.1);
                     border-radius:17px;
                     background:#1b1b21;
@@ -401,7 +433,7 @@
                 }
 
                 .aither-plan-name {
-                    font-size:16px;
+                    font-size:15px;
                     font-weight:800;
                     letter-spacing:1px;
                 }
@@ -416,7 +448,7 @@
 
                 .aither-plan-price {
                     margin:17px 0;
-                    font-size:34px;
+                    font-size:32px;
                     font-weight:800;
                 }
 
@@ -495,7 +527,13 @@
                     text-align:center;
                 }
 
-                @media(max-width:760px) {
+                @media(max-width:1020px) {
+                    .aither-subscription-plans {
+                        grid-template-columns:repeat(2,minmax(0,1fr));
+                    }
+                }
+
+                @media(max-width:560px) {
                     .aither-subscription-plans {
                         grid-template-columns:1fr;
                     }
