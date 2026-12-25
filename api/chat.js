@@ -504,7 +504,7 @@ function cleanShortText(value, max) {
 /* ===== PLAN ===== */
 
 function getRequiredPlan(plan) {
-    return ["FREE", "PRO", "ULTRA"].includes(plan) ? plan : "FREE";
+    return ["FREE", "PRO", "ULTRA", "PREMIUM", "STUDIO"].includes(plan) ? plan : "FREE";
 }
 
 function planSatisfies(userPlan, requiredPlan, userRole = "USER") {
@@ -512,7 +512,7 @@ function planSatisfies(userPlan, requiredPlan, userRole = "USER") {
     // leur plan commercial. Le rôle est issu de Supabase app_metadata.
     const role = String(userRole || "USER").trim().toUpperCase();
     if (role === "OWNER" || role === "ADMIN") return true;
-    const rank = { FREE: 0, PRO: 1, ULTRA: 2 };
+    const rank = { FREE: 0, PRO: 1, ULTRA: 2, PREMIUM: 3, STUDIO: 4 };
     return (rank[userPlan] ?? 0) >= (rank[requiredPlan] ?? 0);
 }
 
@@ -2480,9 +2480,9 @@ export default async function handler(req, res) {
         console.log("[AITHER AUTH]", user.id, "role:", userRole);
         console.log("[AITHER PLAN]", user.id, "→", userPlan);
 
-        /* Les modèles PRO et ULTRA sont réservés aux abonnés, pour toute action */
+        /* Les modèles payants sont réservés aux abonnés, pour toute action */
         if (!planSatisfies(userPlan, selectedModel.minPlan || "FREE", userRole)) {
-            return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: `${selectedModel.name} nécessite un abonnement ${selectedModel.minPlan} ou ULTRA.`, requiredPlan: selectedModel.minPlan, plan: userPlan });
+            return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: `${selectedModel.name} nécessite un abonnement ${selectedModel.minPlan} ou supérieur.`, requiredPlan: selectedModel.minPlan, plan: userPlan });
         }
 
         currentStage = "RATE_LIMIT";
@@ -2536,7 +2536,7 @@ export default async function handler(req, res) {
         /* EXPLICIT IMAGE */
         if (body.action === "generate-image") {
             if (!planSatisfies(userPlan, "PRO", userRole)) {
-                return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: "La génération d'images nécessite un abonnement PRO ou ULTRA.", requiredPlan: "PRO", plan: userPlan });
+                return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: "La génération d'images nécessite un abonnement PRO ou supérieur.", requiredPlan: "PRO", plan: userPlan });
             }
             currentStage = "IMAGE_VALIDATION";
             if (typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.trim().length > 5000) return res.status(400).json({ success: false, code: "INVALID_IMAGE_PROMPT", error: "Décris l'image à générer ou à modifier." });
@@ -2582,10 +2582,10 @@ export default async function handler(req, res) {
 
         /* Gating PRO/ULTRA */
         if (attachments.length > 0 && !planSatisfies(userPlan, "PRO", userRole)) {
-            return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: "Les pièces jointes nécessitent un abonnement PRO ou ULTRA.", requiredPlan: "PRO", plan: userPlan });
+            return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: "Les pièces jointes nécessitent un abonnement PRO ou supérieur.", requiredPlan: "PRO", plan: userPlan });
         }
         if (webSearch && !planSatisfies(userPlan, "PRO", userRole)) {
-            return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: "La recherche Web nécessite un abonnement PRO ou ULTRA.", requiredPlan: "PRO", plan: userPlan });
+            return res.status(403).json({ success: false, code: "FEATURE_REQUIRES_PLAN", error: "La recherche Web nécessite un abonnement PRO ou supérieur.", requiredPlan: "PRO", plan: userPlan });
         }
 
         const validation = validateMessages(body.messages, attachments.length > 0);
@@ -2623,7 +2623,7 @@ export default async function handler(req, res) {
             if (imageIntent.isImageRequest) {
                 /* Gating image */
                 if (!planSatisfies(userPlan, "PRO", userRole)) {
-                    const upgradeText = "🎨 La génération d'images est une fonctionnalité réservée aux abonnés PRO et ULTRA. Passe à un plan supérieur pour débloquer cette capacité.";
+                    const upgradeText = "🎨 La génération d'images est une fonctionnalité réservée aux abonnés PRO ou supérieurs. Passe à un plan supérieur pour débloquer cette capacité.";
                     try { await saveConversationTurn(conversationId, user.id, requestedModel, storedUserMessage, upgradeText); } catch (e) { console.error("[AITHER CHAT] Save failed:", e.code); }
                     await refundChatQuota(user.id); quotaReserved = false;
                     return res.status(200).json({ success: true, reply: upgradeText, requiresUpgrade: true, requiredPlan: "PRO", plan: userPlan, model: { id: requestedModel, name: selectedModel.name } });
@@ -2738,7 +2738,7 @@ export default async function handler(req, res) {
             const block = extractAitherGenerateBlock(reply) || extractImageTagBlock(reply);
             if (block) {
                 if (!planSatisfies(userPlan, "PRO", userRole)) {
-                    const cleanReply = String(reply).replace(block.raw, "").trim() || "🎨 La génération d'images nécessite un abonnement PRO ou ULTRA.";
+                    const cleanReply = String(reply).replace(block.raw, "").trim() || "🎨 La génération d'images nécessite un abonnement PRO ou supérieur.";
                     try { await saveConversationTurn(conversationId, user.id, requestedModel, storedUserMessage, cleanReply); } catch (e) { console.error("[AITHER CHAT] Save failed:", e.code); }
                     return res.status(200).json({ success: true, reply: cleanReply, requiresUpgrade: true, requiredPlan: "PRO", plan: userPlan, model: { id: requestedModel, name: selectedModel.name } });
                 }

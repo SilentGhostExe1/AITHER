@@ -4113,7 +4113,7 @@ async function loadAuthenticatedProfile(user) {
 
                 if (
                     planData.success === true &&
-                    ["FREE", "PRO", "ULTRA"].includes(
+                    ["FREE", "PRO", "ULTRA", "PREMIUM", "STUDIO"].includes(
                         String(planData.plan || "").toUpperCase()
                     )
                 ) {

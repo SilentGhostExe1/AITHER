@@ -23,7 +23,7 @@
   AITHER.role = "USER";
   AITHER.hasFullAccess = false;
 
-  const PLAN_RANK = { FREE:0, PRO:1, ULTRA:2 };
+  const PLAN_RANK = { FREE:0, PRO:1, ULTRA:2, PREMIUM:3, STUDIO:4 };
   let savedModel = null;
   try { savedModel = localStorage.getItem(STORAGE_KEY); } catch (e) { console.warn("[AITHER STORAGE]", e); }
   AITHER.selectedModel = OFFICIAL_MODELS[savedModel] ? savedModel : "nexora-one";
@@ -158,7 +158,7 @@
     const model = AITHER.models.find(x => x.id === modelId);
     if (!model || isLocked(model)) {
       closeMenu();
-      if (model) notify(model.name + " nécessite un abonnement PRO ou ULTRA.");
+      if (model) notify(model.name + " nécessite un abonnement " + (model.minPlan || "PRO") + " ou supérieur.");
       const sub = AITHER.Subscription;
       if (typeof sub?.open === "function") sub.open(); else if (typeof sub?.show === "function") sub.show();
       return false;
