@@ -1,25 +1,27 @@
 /* AITHER — NEXORA OMNI V1.LITE video API
- * v3.3.0 — Magic Hour WAN 2.2 + MiniMax H3, AI routing, provider cooldowns
+ * v4.0.0 — WaveSpeed Veo 3.1 Lite en premier, Pollinations en dernier
+ * Plans en crédits par mois (1 crédit = 1 vidéo)
  * OWNER/ADMIN entitlement uses trusted Supabase app_metadata.role.
- * Commercial plan remains unchanged. No browser-supplied role is trusted.
- * Legacy ULTRA email allowlist contains only hello.aithergroup@gmail.com.
  */
 "use strict";
 export const config = { maxDuration: 60 };
 
 const MODEL_NAME = "NEXORA OMNI V1.LITE";
 const PLANS = {
-  FREE: { label: "FREE", videos_per_day: 0, duration: 5, quality: "720p" },
-  PRO: { label: "PRO 3$", videos_per_day: 10, duration: 8, quality: "1080p" },
-  ULTRA: { label: "ULTRA 5$", videos_per_day: 100, duration: 15, quality: "1080p" }
+  FREE:    { label: "FREE",        credits_per_month: 0,  duration: 8, quality: "720p" },
+  PRO:     { label: "PRO 3$",      credits_per_month: 3,  duration: 8, quality: "720p" },
+  ULTRA:   { label: "ULTRA 5$",    credits_per_month: 5,  duration: 8, quality: "720p" },
+  PREMIUM: { label: "PREMIUM 10$", credits_per_month: 12, duration: 8, quality: "720p" },
+  STUDIO:  { label: "STUDIO 20$",  credits_per_month: 30, duration: 8, quality: "720p" }
 };
 const URLS = {
+  wavespeed: "https://api.wavespeed.ai/api/v3",
   replicate: "https://api.replicate.com/v1",
   magic: "https://api.magichour.ai/v1",
   zai: "https://api.z.ai/api/paas/v4",
   agnes: "https://apihub.agnes-ai.com/v1"
 };
-const PROVIDERS = new Set(["pollinations-seedance","replicate-minimax","replicate-wan","magichour-t2v","magichour-wan22","magichour-minimaxh3","zai-cogvideox","agnes-t2v"]);
+const PROVIDERS = new Set(["wavespeed-veo","pollinations-seedance","replicate-minimax","replicate-wan","magichour-t2v","magichour-wan22","magichour-minimaxh3","zai-cogvideox","agnes-t2v"]);
 const SAFE_ID = /^[0-9a-zA-Z_-]{1,100}$/;
 
 function fail(res, status, code, error, extra = {}) {
@@ -82,15 +84,17 @@ async function entitlement(user) {
   }
   return { role: null, fullAccess: false, planName, plan: PLANS[planName] };
 }
-async function countToday(userId) {
-  const d = new Date(); d.setUTCHours(0,0,0,0);
-  const { headers } = await db(`videos?user_id=eq.${encodeURIComponent(userId)}&created_at=gte.${encodeURIComponent(d.toISOString())}&select=id`, {
+/* Crédits utilisés ce mois-ci. Les vidéos en échec ne comptent pas. */
+async function countThisMonth(userId) {
+  const d = new Date(); d.setUTCDate(1); d.setUTCHours(0,0,0,0);
+  const { headers } = await db(`videos?user_id=eq.${encodeURIComponent(userId)}&created_at=gte.${encodeURIComponent(d.toISOString())}&status=neq.failed&select=id`, {
     headers: { Prefer: "count=exact", Range: "0-0" }
   });
   const n = Number(String(headers.get("content-range") || "").split("/")[1]);
   return Number.isFinite(n) ? n : 0;
 }
 const VIDEO_MODELS = {
+  "wavespeed-veo": { label: "Veo 3.1 Lite", maxDuration: 8, strengths: "vidéo avec son natif, dialogues, réalisme, scènes cinématiques" },
   "pollinations-seedance": { label: "Seedance", maxDuration: 10, strengths: "scènes cinématiques, paysages, ambiance, mouvement général" },
   "replicate-minimax": { label: "MiniMax Video", maxDuration: 6, strengths: "mouvement humain, danse, scènes dynamiques" },
   "replicate-wan": { label: "Wan 2.5", maxDuration: 10, strengths: "mouvement complexe, caméra, scènes détaillées" },
@@ -107,10 +111,16 @@ function orderFor(prompt) {
   const preferred = expressive
     ? ["magichour-minimaxh3","magichour-wan22","replicate-wan","replicate-minimax","agnes-t2v"]
     : ["magichour-wan22","magichour-minimaxh3","replicate-wan","agnes-t2v","replicate-minimax"];
-  return ["pollinations-seedance", ...preferred, "zai-cogvideox"];
+  return ["wavespeed-veo", ...preferred, "zai-cogvideox", "pollinations-seedance"];
+}
+/* WaveSpeed toujours premier, Pollinations toujours dernier, peu importe le choix de Gemini. */
+function forcePriority(order) {
+  const rank = id => id === "wavespeed-veo" ? 0 : id === "pollinations-seedance" ? 2 : 1;
+  return [...order].sort((a, b) => rank(a) - rank(b));
 }
 function availableVideoModels(duration) {
   const enabled = [];
+  if (process.env.WAVESPEED_API_KEY) enabled.push("wavespeed-veo");
   if (process.env.POLLINATIONS_API_KEY) enabled.push("pollinations-seedance");
   if (process.env.REPLICATE_API_TOKEN) enabled.push("replicate-minimax", "replicate-wan");
   if (process.env.MAGICHOUR_API_KEY) enabled.push("magichour-wan22", "magichour-minimaxh3");
@@ -119,7 +129,6 @@ function availableVideoModels(duration) {
   return enabled.filter(id => VIDEO_MODELS[id].maxDuration >= duration);
 }
 
-// Persistent circuit breaker: provider failures are stored server-side in Supabase.
 const PROVIDER_COOLDOWN_MS = {
   402: 6 * 60 * 60 * 1000,
   401: 6 * 60 * 60 * 1000,
@@ -207,7 +216,6 @@ function magicDuration(model, seconds) {
   return allowed.reduce((best, value) => Math.abs(value - n) < Math.abs(best - n) ? value : best, allowed[0]);
 }
 
-/* Gemini chooses the video provider; it does not generate the video. */
 async function chooseVideoModel(prompt, duration, healthyCandidates = null) {
   const configured = availableVideoModels(duration);
   if (!configured.length) throw new Error("Aucun moteur vidéo configuré ne prend en charge cette durée.");
@@ -219,7 +227,7 @@ async function chooseVideoModel(prompt, duration, healthyCandidates = null) {
     .map(value => String(value || "").trim()).filter(Boolean);
   if (!keys.length) {
     console.warn("[VIDEO ROUTER] Aucune clé Gemini configurée; utilisation du routage de secours.");
-    return { order: fallback, selected: fallback[0], reason: "routage de secours (Gemini non configuré)" };
+    return { order: forcePriority(fallback), selected: forcePriority(fallback)[0], reason: "routage de secours (Gemini non configuré)" };
   }
   const choices = available.map(id => ({
     id, model: VIDEO_MODELS[id].label, strengths: VIDEO_MODELS[id].strengths,
@@ -247,18 +255,51 @@ async function chooseVideoModel(prompt, duration, healthyCandidates = null) {
       const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
       const parsed = JSON.parse(cleaned);
       const selected = available.includes(parsed.provider) ? parsed.provider : fallback[0];
-      return { order: [selected, ...fallback.filter(id => id !== selected)], selected,
+      const order = forcePriority([selected, ...fallback.filter(id => id !== selected)]);
+      return { order, selected: order[0],
         reason: String(parsed.reason || "choix IA").slice(0, 120) };
     } catch (err) {
       console.warn(`[VIDEO ROUTER] Gemini key ${index + 1} failed:`, String(err?.message || err).slice(0, 180));
     }
   }
   console.warn("[VIDEO ROUTER] Les deux tentatives Gemini ont échoué; routage de secours activé.");
-  return { order: fallback, selected: fallback[0], reason: "routage de secours (Gemini indisponible)" };
+  return { order: forcePriority(fallback), selected: forcePriority(fallback)[0], reason: "routage de secours (Gemini indisponible)" };
 }
 
 function providerErr(name, r, d) {
   return new Error(`${name} ${r.status}: ${String(d?.error?.message || d?.message || d?.msg || d?.detail || r.statusText || "provider error").slice(0,160)}`);
+}
+/* WaveSpeed Veo 3.1 Lite : durées acceptées 4, 6 ou 8 secondes. */
+async function startWaveSpeed(prompt, duration) {
+  const key = process.env.WAVESPEED_API_KEY;
+  if (!key) throw new Error("WAVESPEED_API_KEY manquant");
+  const seconds = duration <= 4 ? 4 : duration <= 6 ? 6 : 8;
+  const r = await fetchTimed(`${URLS.wavespeed}/google/veo3.1-lite/text-to-video`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, aspect_ratio: "9:16", duration: seconds, resolution: "720p" })
+  }, 18000);
+  const d = await readJson(r);
+  const id = d?.data?.id || d?.id;
+  if (!r.ok || !id) throw providerErr("WaveSpeed", r, d);
+  return { status: "processing", jobId: String(id) };
+}
+async function checkWaveSpeed(id) {
+  const key = process.env.WAVESPEED_API_KEY;
+  if (!key) throw new Error("WAVESPEED_API_KEY manquant");
+  const r = await fetchTimed(`${URLS.wavespeed}/predictions/${encodeURIComponent(id)}/result`, {
+    headers: { Authorization: `Bearer ${key}` }
+  }, 12000);
+  const d = await readJson(r);
+  if (!r.ok || !d) throw providerErr("WaveSpeed status", r, d);
+  const x = d.data || d;
+  const status = String(x.status || "").toLowerCase();
+  if (status === "completed") {
+    const url = Array.isArray(x.outputs) ? x.outputs[0] : null;
+    return url ? { status: "succeeded", videoUrl: url } : { status: "failed" };
+  }
+  if (["failed", "cancelled", "canceled", "timeout", "deleted"].includes(status)) return { status: "failed" };
+  return { status: "processing" };
 }
 async function startReplicate(slug, input) {
   const token = process.env.REPLICATE_API_TOKEN;
@@ -320,8 +361,6 @@ async function startPollinations(prompt, duration, context = {}) {
   const videoUrl = await createSignedVideoUrl(storagePath);
   return { status: "succeeded", videoUrl, storagePath };
 }
-
-/* Magic Hour uses an explicit model ID so the platform does not silently pick its default. */
 async function startMagic(prompt, duration, model = "wan-2.2") {
   const key = process.env.MAGICHOUR_API_KEY;
   if (!key) throw new Error("MAGICHOUR_API_KEY manquant");
@@ -362,6 +401,7 @@ async function startAgnes(prompt,duration) {
   return {status:"processing",jobId:String(id)};
 }
 const START = {
+  "wavespeed-veo":startWaveSpeed,
   "pollinations-seedance":startPollinations,
   "replicate-minimax":p=>startReplicate("minimax/video-01",{prompt:p,prompt_optimizer:true}),
   "replicate-wan":(p,d)=>startReplicate("wan-video/wan-2.5-t2v",{prompt:p,duration:d,aspect_ratio:"9:16"}),
@@ -415,6 +455,7 @@ async function checkAgnes(id) {
   if(["failed","error","fail"].includes(s))return {status:"failed"};return {status:"processing"};
 }
 const CHECK = {
+  "wavespeed-veo":checkWaveSpeed,
   "replicate-minimax":checkReplicate,"replicate-wan":checkReplicate,
   "magichour-t2v":checkMagic,"magichour-wan22":checkMagic,"magichour-minimaxh3":checkMagic,
   "zai-cogvideox":checkZai,"agnes-t2v":checkAgnes
@@ -426,31 +467,31 @@ async function start(user,body,res) {
   const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
   if(prompt.length<3||prompt.length>800)return fail(res,400,"INVALID_PROMPT","Décris la vidéo en 3 à 800 caractères.");
   const e=await entitlement(user),{plan,planName,role,fullAccess}=e;
-  if(!fullAccess&&plan.videos_per_day===0)return fail(res,403,"FEATURE_REQUIRES_PLAN","La génération vidéo nécessite un abonnement PRO ou ULTRA.",{requiredPlan:"PRO",plan:planName});
+  if(!fullAccess&&plan.credits_per_month===0)return fail(res,403,"FEATURE_REQUIRES_PLAN","La génération vidéo nécessite un abonnement PRO ou supérieur.",{requiredPlan:"PRO",plan:planName});
   let used=0;
   if(!fullAccess){
-    try{used=await countToday(user.id);}catch(err){console.error("[VIDEO] quota lookup:",err.message);return fail(res,503,"QUOTA_CHECK_UNAVAILABLE","Impossible de vérifier ton quota. Réessaie plus tard.");}
-    if(used>=plan.videos_per_day)return fail(res,402,"LIMITE_ATTEINTE",`Tu es en ${plan.label}, tu as déjà fait ${used} vidéo(s) aujourd'hui.`,{plan:planName});
+    try{used=await countThisMonth(user.id);}catch(err){console.error("[VIDEO] quota lookup:",err.message);return fail(res,503,"QUOTA_CHECK_UNAVAILABLE","Impossible de vérifier ton quota. Réessaie plus tard.");}
+    if(used>=plan.credits_per_month)return fail(res,402,"LIMITE_ATTEINTE",`Tu es en ${plan.label}, tu as utilisé tes ${plan.credits_per_month} crédits vidéo ce mois-ci.`,{plan:planName,creditsLeft:0});
   }
-  const maxDuration = fullAccess ? 15 : plan.duration;
+  const maxDuration = 8;
   const requestedSeconds = requestedDuration(prompt, maxDuration);
   const availableForDuration = await healthyVideoModels(3);
   if (!availableForDuration.length) return fail(res,503,"NO_VIDEO_PROVIDER_AVAILABLE","Aucun fournisseur vidéo n'est actuellement disponible. Réessaie plus tard.");
   const configuredMax = Math.max(...availableForDuration.map(id => VIDEO_MODELS[id].maxDuration));
-  const duration = Math.min(requestedSeconds, configuredMax);
+  const duration = Math.min(requestedSeconds, configuredMax, 8);
   const durationAdjusted = duration !== requestedSeconds;
   const idempotencyKey = typeof body.idempotencyKey === "string" && /^[0-9a-zA-Z_-]{8,128}$/.test(body.idempotencyKey) ? body.idempotencyKey : null;
   if(!idempotencyKey)return fail(res,400,"IDEMPOTENCY_KEY_REQUIRED","Identifiant de génération manquant. Réessaie depuis le chat.");
   const finalPrompt=prompt.replace(/\bfoot\b/gi,"soccer").replace(/\bfootball\b/gi,"soccer");
   let route;
   try{route=await chooseVideoModel(prompt,duration,availableForDuration);}catch(err){return fail(res,503,"VIDEO_ROUTER_UNAVAILABLE",err.message||"Aucun moteur vidéo disponible.");}
-  const order=route.order;
+  const order=forcePriority(route.order);
   console.log(`[VIDEO] role=${role||"USER"} plan=${planName} duration=${duration}s aiModel=${route.selected} reason=${route.reason}; order=${order.join(" -> ")}`);
   let inserted;
   try{
     inserted=(await db("videos?on_conflict=user_id,idempotency_key",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({
-      user_id:user.id,idempotency_key:idempotencyKey,prompt,prompt_final:finalPrompt,status:"starting",model_used:VIDEO_MODELS[route.selected].label,
-      ai_chose_model:true,plan_used:planName,duration,quality:fullAccess?"1080p":plan.quality
+      user_id:user.id,idempotency_key:idempotencyKey,prompt,prompt_final:finalPrompt,status:"starting",model_used:VIDEO_MODELS[order[0]].label,
+      ai_chose_model:true,plan_used:planName,duration,quality:plan.quality
     })})).data;
   }catch(err){console.error("[VIDEO] insert:",err.message);return fail(res,503,"VIDEO_RECORD_FAILED","Impossible d'enregistrer cette génération. Vérifie que la migration SQL est installée.");}
   let rowId=inserted?.[0]?.id||null;
@@ -485,7 +526,7 @@ async function start(user,body,res) {
     return fail(res,502,"VIDEO_GENERATION_FAILED","Les fournisseurs vidéo sont temporairement indisponibles. Réessaie plus tard.");
   }
   if(rowId)await patchRow(rowId,user.id,{provider_used:provider,provider_job_id:job.jobId||null,status:job.status,video_url:job.videoUrl||null,storage_path:job.storagePath||null,model_used:VIDEO_MODELS[provider].label}).catch(err=>console.error("[VIDEO] row update:",err.message));
-  return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,routerReason:route.reason,status:job.status,videoUrl:job.videoUrl||null,jobId:job.jobId||null,rowId,provider,duration,requestedDuration:requestedSeconds,durationAdjusted,plan:planName,role,fullAccess,creditsLeftToday:fullAccess?null:Math.max(0,plan.videos_per_day-used-1),captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
+  return res.status(200).json({success:true,model:MODEL_NAME,selectedVideoModel:MODEL_NAME,routerReason:route.reason,status:job.status,videoUrl:job.videoUrl||null,jobId:job.jobId||null,rowId,provider,duration,requestedDuration:requestedSeconds,durationAdjusted,plan:planName,role,fullAccess,creditsLeft:fullAccess?null:Math.max(0,plan.credits_per_month-used-1),captionAbove:"Voilà ta vidéo générée 🎬\nDis-moi si tu veux une autre version.",captionBelow:`Création IA • ${MODEL_NAME} | AITHER Intelligence`});
 }
 async function status(user,body,res) {
   const {jobId,rowId,provider}=body;
