@@ -31,7 +31,7 @@ window.AITHER.Settings = (() => {
         suggestions: true,
         reduceMotion: false
     };
-    const VALID_PLANS = ["FREE", "PRO", "ULTRA", "BUSINESS", "API"];
+    const VALID_PLANS = ["FREE", "PRO", "ULTRA", "PREMIUM", "STUDIO", "BUSINESS", "API"];
 
     let prefs = { ...DEFAULT_PREFS };
     let deferredInstallPrompt = null;
