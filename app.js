@@ -4419,3 +4419,20 @@ function applyWelcomeGreeting() {
     });
     setInterval(run, 10 * 60 * 1000);
 })();
+
+/* Lien profond : app.html?view=settings ouvre les paramètres */
+window.addEventListener("load", () => {
+    const view = new URLSearchParams(window.location.search).get("view");
+    if (view !== "settings") return;
+    let tries = 0;
+    const timer = setInterval(() => {
+        tries++;
+        if (typeof window.AITHER?.Settings?.open === "function") {
+            clearInterval(timer);
+            window.AITHER.Settings.open();
+            window.history.replaceState({}, document.title, window.location.pathname);
+        } else if (tries > 20) {
+            clearInterval(timer);
+        }
+    }, 250);
+});
