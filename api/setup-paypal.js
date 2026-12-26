@@ -1,6 +1,6 @@
 /* =====================================================
    AITHER — SETUP PAYPAL (LIVE & SANDBOX)
-   Crée Produit + Plans + Webhook
+   Crée Produit + Plans PREMIUM & STUDIO + Webhook
    Si le webhook existe déjà, récupère son ID.
 ===================================================== */
 
@@ -51,7 +51,15 @@ export default async function handler(req, res) {
         });
         const product = await productRes.json();
 
-        // 3. Créer les plans
+        if (!product.id) {
+            return res.status(500).json({
+                success: false,
+                error: "Création du produit PayPal échouée",
+                details: product
+            });
+        }
+
+        // 3. Créer les plans PREMIUM et STUDIO
         async function createPlan(name, price) {
             const planRes = await fetch(BASE + "/v1/billing/plans", {
                 method: "POST",
@@ -81,8 +89,8 @@ export default async function handler(req, res) {
             return await planRes.json();
         }
 
-        const planPro = await createPlan("AITHER PRO", "3.00");
-        const planUltra = await createPlan("AITHER ULTRA", "5.00");
+        const planPremium = await createPlan("AITHER PREMIUM", "10.00");
+        const planStudio = await createPlan("AITHER STUDIO", "20.00");
 
         // 4. Webhook : essayer de créer, sinon récupérer l'existant
         let webhookId = null;
@@ -109,7 +117,6 @@ export default async function handler(req, res) {
                 webhookId = webhookResult.id;
                 webhookStatus = "created";
             } else if (webhookResult.name === "WEBHOOK_URL_ALREADY_EXISTS") {
-                // Le webhook existe déjà : on va le chercher
                 const listRes = await fetch(BASE + "/v1/notifications/webhooks", {
                     headers: {
                         "Authorization": "Bearer " + accessToken,
@@ -138,11 +145,15 @@ export default async function handler(req, res) {
             success: true,
             environment: isProd ? "LIVE" : "SANDBOX",
             message: "Copie ces IDs dans Vercel > Environment Variables",
-            PAYPAL_PLAN_PRO_ID: planPro.id || null,
-            PAYPAL_PLAN_ULTRA_ID: planUltra.id || null,
+            PAYPAL_PLAN_PREMIUM_ID: planPremium.id || null,
+            PAYPAL_PLAN_STUDIO_ID: planStudio.id || null,
             PAYPAL_WEBHOOK_ID: webhookId,
             webhook_status: webhookStatus,
-            plans_ok: Boolean(planPro.id && planUltra.id)
+            plans_ok: Boolean(planPremium.id && planStudio.id),
+            details: {
+                premium: planPremium.id ? "ok" : planPremium,
+                studio: planStudio.id ? "ok" : planStudio
+            }
         });
 
     } catch (error) {
